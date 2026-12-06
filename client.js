@@ -156,6 +156,16 @@ window.__ModuleLoader__.load({
         font-size: 12px; color: var(--dsw-alias-label-secondary);
         border-top: 1px solid var(--dsw-alias-border-l1); }
       .axd-row-a:hover, .axd-row-d:hover { background: var(--dsw-alias-bg-layer-2); }
+      .axd-row-g { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 46px; cursor: pointer;
+        font-size: 12px; color: var(--dsw-alias-label-secondary); border-top: 1px solid var(--dsw-alias-border-l1); }
+      .axd-row-g:hover { background: var(--dsw-alias-bg-layer-2); }
+      .axd-progress { margin: 10px 24px 0; display: flex; align-items: center; gap: 10px; font-size: 12px;
+        color: var(--dsw-alias-label-secondary); }
+      .axd-bar { flex: 1 1 auto; height: 4px; border-radius: 999px; overflow: hidden;
+        background: var(--dsw-alias-bg-layer-2); }
+      .axd-bar > i { display: block; height: 100%; width: 40%; background: var(--dsw-alias-label-primary);
+        border-radius: 999px; animation: axd-slide 1.1s ease-in-out infinite; }
+      @keyframes axd-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
       .axd-caret { width: 10px; display: inline-block; text-align: center; color: var(--dsw-alias-label-secondary); }
       .axd-grow { flex: 1 1 auto; }
       .axd-count { font-size: 11px; color: var(--dsw-alias-label-secondary); }
@@ -239,50 +249,65 @@ window.__ModuleLoader__.load({
 
     function Settings({ data, onClose, onSaved }) {
       const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(data.config)));
-      const [openDisciplines, setOpenDisciplines] = useState(() => new Set());
-      const [openAreas, setOpenAreas] = useState(() => new Set());
+      const [open, setOpen] = useState(() => new Set());
       const [query, setQuery] = useState('');
       const [status, setStatus] = useState('');
       const [saving, setSaving] = useState(false);
 
-      const selected = new Set(draft.selection.facets);
+      const chosen = new Set(draft.selection.nodes);
       const q = query.trim().toLowerCase();
-      const catalog = data.catalog ?? [];
+      const tree = data.tree ?? [];
 
       const facetMatches = (facet) =>
         !q ||
         facet.name.toLowerCase().includes(q) ||
         String(facet.intro ?? '').toLowerCase().includes(q) ||
-        Object.keys(facet.keywords ?? {}).some((keyword) => keyword.toLowerCase().includes(q));
-      const areaMatches = (area) => !q || area.name.toLowerCase().includes(q) || area.facets.some(facetMatches);
+        (facet.keywords ?? []).some((keyword) => keyword.toLowerCase().includes(q));
+      const groupMatches = (group) => !q || group.name.toLowerCase().includes(q) || group.facets.some(facetMatches);
+      const areaMatches = (area) => !q || area.name.toLowerCase().includes(q) || area.groups.some(groupMatches);
       const disciplineMatches = (discipline) =>
         !q || discipline.name.toLowerCase().includes(q) || discipline.areas.some(areaMatches);
 
-      const selectedNames = [];
-      let total = 0;
-      for (const discipline of catalog) {
-        for (const area of discipline.areas) {
-          for (const facet of area.facets) {
-            total += 1;
-            if (selected.has(facet.id)) selectedNames.push(facet.name);
-          }
-        }
-      }
-
-      const toggleFacet = (id) => {
+      const toggle = (id) => {
         setDraft((current) => {
-          const has = current.selection.facets.includes(id);
+          const has = current.selection.nodes.includes(id);
           return {
             ...current,
             selection: {
               ...current.selection,
-              facets: has
-                ? current.selection.facets.filter((item) => item !== id)
-                : [...current.selection.facets, id],
+              nodes: has
+                ? current.selection.nodes.filter((item) => item !== id)
+                : [...current.selection.nodes, id],
             },
           };
         });
       };
+
+      const toggleOpen = (id) =>
+        setOpen((current) => {
+          const next = new Set(current);
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          return next;
+        });
+
+      const row = (node, level, label, countText) =>
+        h(
+          'div',
+          {
+            key: node.id,
+            className: level === 'discipline' ? 'axd-row-d' : level === 'area' ? 'axd-row-a' : 'axd-row-g',
+          },
+          h('input', {
+            type: 'checkbox',
+            checked: chosen.has(node.id),
+            onClick: (event) => event.stopPropagation(),
+            onChange: () => toggle(node.id),
+          }),
+          h('span', { className: 'axd-caret', onClick: () => toggleOpen(node.id) }, '▾'),
+          h('span', { className: 'axd-grow', onClick: () => toggleOpen(node.id) }, label),
+          h('span', { className: 'axd-count', onClick: () => toggleOpen(node.id) }, countText),
+        );
 
       const save = async () => {
         setSaving(true);
@@ -304,12 +329,12 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-selected' },
-          `已选 ${selectedNames.length} / ${total} 个方向：${selectedNames.join('、') || '（空）'}`,
+          `已选 ${draft.selection.nodes.length} 项（学科/领域/分组/方向都能勾）`,
         ),
         h(
           'div',
           { className: 'axd-field' },
-          h('div', { className: 'axd-label' }, '多个方向之间怎么算'),
+          h('div', { className: 'axd-label' }, '勾了多个方向时怎么算'),
           h(
             'div',
             { className: 'axd-row' },
@@ -346,79 +371,51 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-tree' },
-          catalog.filter(disciplineMatches).map((discipline) => {
-            const open = q ? true : openDisciplines.has(discipline.id);
-            const count = discipline.areas.reduce(
-              (sum, area) => sum + area.facets.filter((facet) => selected.has(facet.id)).length,
-              0,
-            );
-            const facetTotal = discipline.areas.reduce((sum, area) => sum + area.facets.length, 0);
+          tree.filter(disciplineMatches).map((discipline) => {
+            const dOpen = q ? true : open.has(discipline.id);
             return h(
               'div',
               { key: discipline.id },
-              h(
-                'div',
-                {
-                  className: 'axd-row-d',
-                  onClick: () =>
-                    setOpenDisciplines((current) => {
-                      const next = new Set(current);
-                      if (next.has(discipline.id)) next.delete(discipline.id);
-                      else next.add(discipline.id);
-                      return next;
-                    }),
-                },
-                h('span', { className: 'axd-caret' }, open ? '▾' : '▸'),
-                h('span', { className: 'axd-grow' }, discipline.name),
-                h('span', { className: 'axd-count' }, `${facetTotal} 个方向 · 已选 ${count}`),
-              ),
-              open
+              row(discipline, 'discipline', discipline.name, `${discipline.areas.length} 领域`),
+              dOpen
                 ? discipline.areas.filter(areaMatches).map((area) => {
-                    const areaOpen = q ? true : openAreas.has(area.id);
-                    const areaCount = area.facets.filter((facet) => selected.has(facet.id)).length;
+                    const aOpen = q ? true : open.has(area.id);
                     return h(
                       'div',
                       { key: area.id },
-                      h(
-                        'div',
-                        {
-                          className: 'axd-row-a',
-                          onClick: () =>
-                            setOpenAreas((current) => {
-                              const next = new Set(current);
-                              if (next.has(area.id)) next.delete(area.id);
-                              else next.add(area.id);
-                              return next;
-                            }),
-                        },
-                        h('span', { className: 'axd-caret' }, areaOpen ? '▾' : '▸'),
-                        h('span', { className: 'axd-grow' }, area.name),
-                        h('span', { className: 'axd-count' }, `${area.facets.length} · 已选 ${areaCount}`),
-                      ),
-                      areaOpen
-                        ? area.facets.filter(facetMatches).map((facet) =>
-                            h(
-                              'label',
-                              { key: facet.id, className: 'axd-facet' },
-                              h('input', {
-                                type: 'checkbox',
-                                checked: selected.has(facet.id),
-                                onChange: () => toggleFacet(facet.id),
-                                style: { marginTop: 2 },
-                              }),
-                              h(
-                                'span',
-                                { className: 'axd-check-b' },
-                                h('span', null, facet.name),
-                                h('span', { className: 'axd-kw' }, facet.intro),
-                                h(
-                                  'span',
-                                  { className: 'axd-kw' },
-                                  Object.keys(facet.keywords ?? {}).slice(0, 6).join('、') + ' …',
-                                ),
-                              ),
-                            ),
-                          )
+                      row(area, 'area', area.name, `${area.groups.length} 分组`),
+                      aOpen
+                        ? area.groups.filter(groupMatches).map((group) => {
+                            const gOpen = q ? true : open.has(group.id);
+                            return h(
+                              'div',
+                              { key: group.id },
+                              row(group, 'group', group.name, `${group.facets.length} 方向`),
+                              gOpen
+                                ? group.facets
+                                    .filter(facetMatches)
+                                    .map((facet) =>
+                                      h(
+                                        'label',
+                                        { key: facet.id, className: 'axd-facet' },
+                                        h('input', {
+                                          type: 'checkbox',
+                                          checked: chosen.has(facet.id),
+                                          onChange: () => toggle(facet.id),
+                                          style: { marginTop: 2 },
+                                        }),
+                                        h(
+                                          'span',
+                                          { className: 'axd-check-b' },
+                                          h('span', null, facet.name),
+                                          h('span', { className: 'axd-kw' }, facet.intro),
+                                          h('span', { className: 'axd-kw' }, `${(facet.keywords ?? []).join('、')} …`),
+                                        ),
+                                      ),
+                                    )
+                                : null,
+                            );
+                          })
                         : null,
                     );
                   })
@@ -483,16 +480,18 @@ window.__ModuleLoader__.load({
     function QueryInfo({ data, staged }) {
       const [open, setOpen] = useState(false);
       if (!staged) return null;
-      const chosen = staged.selection?.facets ?? [];
-      const facets = [];
-      for (const discipline of data?.catalog ?? []) {
+      const chosen = staged.selection?.nodes ?? [];
+      const names = [];
+      for (const discipline of data?.tree ?? []) {
+        if (chosen.includes(discipline.id)) names.push(discipline.name);
         for (const area of discipline.areas) {
-          for (const facet of area.facets) {
-            if (chosen.includes(facet.id)) facets.push(facet);
+          if (chosen.includes(area.id)) names.push(area.name);
+          for (const group of area.groups) {
+            if (chosen.includes(group.id)) names.push(group.name);
+            for (const facet of group.facets) if (chosen.includes(facet.id)) names.push(facet.name);
           }
         }
       }
-      const cats = [...new Set(facets.flatMap((facet) => facet.categories ?? []))];
       return h(
         'details',
         { className: 'axd-query', open },
@@ -504,12 +503,10 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-query-body' },
-          h('div', null, `方向之间：${staged.selection?.mode === 'or' ? '任一即可（并集）' : '都要满足（交集）'}`),
-          h('div', null, `arXiv 分类范围：${cats.join(', ') || '—'}`),
-          h('div', null, `提交时间窗：${formatLocal(staged.window?.start)} → ${formatLocal(staged.window?.end)}`),
-          facets.map((facet) =>
-            h('div', { key: facet.id }, `${facet.name}：${Object.keys(facet.keywords).slice(0, 8).join('、')}`),
-          ),
+          h('div', null, `选择：${names.join('、') || '—'}`),
+          h('div', null, `检索方式：${staged.stats?.keywordFiltered ? '分类 + 关键词' : '只按分类（选了上层分类时不筛关键词）'}`),
+          h('div', null, `方向之间：${staged.selection?.mode === 'or' ? '任一即可' : '都要满足'}`),
+          h('div', null, `分类数：${staged.stats?.categoryCount ?? 0}｜关键词数：${staged.stats?.termCount ?? 0}`),
           h('div', { className: 'axd-query-code' }, staged.stats?.query ?? ''),
         ),
       );
@@ -519,44 +516,52 @@ window.__ModuleLoader__.load({
       const [data, setData] = useState(null);
       const [error, setError] = useState('');
       const [notice, setNotice] = useState('');
-      const [busy, setBusy] = useState(false);
-      const [refreshing, setRefreshing] = useState(false);
+      const [booted, setBooted] = useState(false);
       const [exporting, setExporting] = useState(false);
       const [view, setView] = useState('list');
 
       const load = useCallback(async () => {
-        setBusy(true);
-        setError('');
         try {
-          setData(await apiFetch('/state'));
+          const next = await apiFetch('/state');
+          setData(next);
+          if (next.job?.state === 'error') setError(next.job.error || '抓取失败');
+          if (next.job?.state === 'running') setError('');
         } catch (cause) {
           setError(cause.message);
-        } finally {
-          setBusy(false);
         }
       }, []);
 
       useEffect(() => {
-        load();
+        load().finally(() => setBooted(true));
       }, [load]);
 
-      const saveConfig = useCallback(async (patch) => {
-        const current = await apiFetch('/state');
-        const config = { ...current.config, ...patch };
-        setData({ ...current, config });
-        await apiFetch('/config', { method: 'POST', body: JSON.stringify({ config }) });
-      }, []);
+      const running = data?.job?.state === 'running';
+      useEffect(() => {
+        if (!running) return undefined;
+        const timer = setInterval(load, 900);
+        return () => clearInterval(timer);
+      }, [running, load]);
+
+      const patchConfig = useCallback(
+        async (patch) => {
+          const config = { ...(data?.config ?? {}), ...patch };
+          setData((current) => (current ? { ...current, config } : current));
+          try {
+            await apiFetch('/config', { method: 'POST', body: JSON.stringify({ config }) });
+          } catch (cause) {
+            setError(cause.message);
+          }
+        },
+        [data],
+      );
 
       const refresh = useCallback(async () => {
-        setRefreshing(true);
         setError('');
         setNotice('');
         try {
           setData(await apiFetch('/refresh', { method: 'POST', body: '{}' }));
         } catch (cause) {
           setError(cause.message);
-        } finally {
-          setRefreshing(false);
         }
       }, []);
 
@@ -576,6 +581,7 @@ window.__ModuleLoader__.load({
         }
       }, []);
 
+      const filterOn = data?.config?.keywordFilter !== false;
       const staged = data?.staged ?? null;
       const papers = staged?.papers ?? [];
       const stats = staged?.stats ?? null;
@@ -590,13 +596,7 @@ window.__ModuleLoader__.load({
           {
             className: 'axd-select',
             value: windowValue(data?.config),
-            onChange: async (event) => {
-              try {
-                await saveConfig({ window: windowFromValue(event.target.value) });
-              } catch (cause) {
-                setError(cause.message);
-              }
-            },
+            onChange: (event) => patchConfig({ window: windowFromValue(event.target.value) }),
             disabled: !data,
           },
           windowOptions(data?.config).map((option) =>
@@ -608,16 +608,21 @@ window.__ModuleLoader__.load({
           {
             className: 'axd-select',
             value: data?.config?.sort ?? 'relevance',
-            onChange: async (event) => {
-              try {
-                await saveConfig({ sort: event.target.value });
-              } catch (cause) {
-                setError(cause.message);
-              }
-            },
+            onChange: (event) => patchConfig({ sort: event.target.value }),
             disabled: !data,
           },
           SORT_OPTIONS.map((option) => h('option', { key: option.value, value: option.value }, option.label)),
+        ),
+        h(
+          'button',
+          {
+            className: 'axd-btn',
+            type: 'button',
+            'data-active': String(filterOn),
+            title: filterOn ? '按方向关键词筛选' : '只按分类抓取，不筛关键词',
+            onClick: () => patchConfig({ keywordFilter: !filterOn }),
+          },
+          filterOn ? '筛选：分类+关键词' : '筛选：只按分类',
         ),
         h('div', { className: 'axd-spacer' }),
         h(
@@ -627,8 +632,8 @@ window.__ModuleLoader__.load({
         ),
         h(
           'button',
-          { className: 'axd-btn', type: 'button', disabled: refreshing || !data, onClick: refresh },
-          refreshing ? '抓取中…' : '抓取',
+          { className: 'axd-btn', type: 'button', disabled: running || !data, onClick: refresh },
+          running ? '抓取中…' : '抓取',
         ),
         h(
           'button',
@@ -643,12 +648,22 @@ window.__ModuleLoader__.load({
         ),
       );
 
+      const progress = running
+        ? h(
+            'div',
+            { className: 'axd-progress' },
+            h('div', { className: 'axd-bar' }, h('i', null)),
+            h('span', null, `${data.job.phase || '处理中'}… ${((data.job.elapsedMs || 0) / 1000).toFixed(1)}s`),
+          )
+        : null;
+
       if (view === 'settings' && data) {
         return h(
           'div',
           { className: 'axd-page' },
           h('style', null, CSS),
           head,
+          progress,
           h(Settings, {
             data,
             onClose: () => setView('list'),
@@ -666,9 +681,9 @@ window.__ModuleLoader__.load({
           ? h(
               'span',
               null,
-              `方向：${stats.selectionLabel}（${staged?.selection?.mode === 'or' ? '任一' : '都要'}）｜扫描 ${stats.scanned} 篇 → 筛出 ${stats.kept} 篇` +
+              `${stats.selectionLabel}（${staged?.selection?.mode === 'or' ? '任一' : '都要'}）｜扫描 ${stats.scanned} 篇 → 展示 ${stats.kept} 篇` +
                 (stats.alreadyExported ? `（另有 ${stats.alreadyExported} 篇前几天的日报里出现过，跳过）` : '') +
-                `｜${stats.sortLabel}｜用时 ${(stats.durationMs / 1000).toFixed(1)}s`,
+                `｜${stats.keywordFiltered ? '关键词筛选' : '只按分类'}｜${stats.sortLabel}｜用时 ${(stats.durationMs / 1000).toFixed(1)}s`,
             )
           : h(
               'span',
@@ -704,6 +719,7 @@ window.__ModuleLoader__.load({
         { className: 'axd-page' },
         h('style', null, CSS),
         head,
+        progress,
         error ? h('div', { className: 'axd-error' }, error) : null,
         notice ? h('div', { className: 'axd-banner axd-banner-ok' }, notice) : null,
         banner,
@@ -712,18 +728,18 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-scroll' },
-          busy && !data ? h('div', { className: 'axd-empty' }, '加载中…') : null,
-          !busy && data && papers.length === 0
+          !booted ? h('div', { className: 'axd-empty' }, '加载中…') : null,
+          booted && !running && data && papers.length === 0
             ? h(
                 'div',
                 { className: 'axd-empty' },
                 stats?.latestPublished
-                  ? `扫描了 ${stats.scanned} 篇，最新一篇发布于 ${formatLocal(stats.latestPublished)}；这个窗口内没有符合条件的新论文。`
+                  ? `扫描了 ${stats.scanned} 篇，最新一篇发布于 ${formatLocal(stats.latestPublished)}；这个窗口内没有符合条件的论文。`
                   : '这个窗口内没有符合条件的论文。',
                 h(
                   'div',
                   { style: { marginTop: 10, fontSize: 12 } },
-                  'arXiv 在美东时间 20:00（北京时间次日 09:00）公布一批，周末不公布。方向选得太窄时可以切到「任一即可」或放宽窗口。',
+                  'arXiv 在美东时间 20:00（北京时间次日 09:00）公布一批，周末不公布。选了上层分类时按分类浏览，不会筛关键词。',
                 ),
               )
             : null,

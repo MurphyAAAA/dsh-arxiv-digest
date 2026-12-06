@@ -1,11 +1,13 @@
 /**
- * Host 半：按方向选择抓取 arXiv，结果暂存在内存，导出时才写笔记目录。
+ * Host 半：按任意层级的选择抓取 arXiv，结果暂存在内存，导出时才写笔记目录。
+ * 抓取是后台任务：POST /refresh 立即返回，前端轮询 /state 看进度。
  */
 import os from 'node:os';
 import path from 'node:path';
 import { dayKey, fetchSearch, resolveWindow } from './lib/arxiv.js';
 import { CATALOG, FACET_COUNT } from './lib/catalog.js';
-import { buildQuery, rankPapers, selectedFacets } from './lib/query.js';
+import { groupOf } from './lib/groups.js';
+import { buildQuery, rankPapers, resolveSelection } from './lib/query.js';
 import {
   exportedIds,
   exportedSummary,
@@ -22,8 +24,35 @@ export const inject = ['webServer'];
 const API_PREFIX = '/arxiv-digest/api';
 const DEFAULT_NOTES_ROOT = path.join(os.homedir(), 'arXiv日报');
 
+const TREE = CATALOG.map((discipline) => ({
+  id: `d:${discipline.id}`,
+  name: discipline.name,
+  areas: discipline.areas.map((area) => {
+    const buckets = new Map();
+    for (const facet of area.facets) {
+      const group = groupOf(facet.id);
+      if (!buckets.has(group)) buckets.set(group, []);
+      buckets.get(group).push({
+        id: facet.id,
+        name: facet.name,
+        intro: facet.intro,
+        keywords: Object.keys(facet.keywords ?? {}).slice(0, 6),
+      });
+    }
+    return {
+      id: `a:${area.id}`,
+      name: area.name,
+      groups: [...buckets.entries()].map(([name, facets]) => ({
+        id: `g:${area.id}|${name}`,
+        name,
+        facets,
+      })),
+    };
+  }),
+}));
+
 let staged = null;
-let running = false;
+let job = { state: 'idle', phase: '', startedAt: 0, finishedAt: 0, error: null };
 
 function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
@@ -64,25 +93,35 @@ function readBody(req) {
   });
 }
 
+function jobView() {
+  const now = Date.now();
+  return {
+    state: job.state,
+    phase: job.phase,
+    error: job.error,
+    elapsedMs: job.startedAt ? (job.finishedAt || now) - job.startedAt : 0,
+  };
+}
+
 function statePayload(notesRoot) {
   const config = loadConfig(notesRoot);
   const today = dayKey();
   return {
     ok: true,
     notesRoot,
-    catalog: CATALOG,
+    tree: TREE,
     facetCount: FACET_COUNT,
     config,
     day: today,
     days: listDays(notesRoot).slice(0, 30),
     today: exportedSummary(notesRoot, today),
+    job: jobView(),
     staged,
   };
 }
 
 async function runRefresh(notesRoot) {
-  if (running) throw new Error('上一次抓取还没结束，等它完成再点');
-  running = true;
+  job = { state: 'running', phase: '构建检索式', startedAt: Date.now(), finishedAt: 0, error: null };
   const startedAt = Date.now();
   try {
     const config = loadConfig(notesRoot);
@@ -90,14 +129,18 @@ async function runRefresh(notesRoot) {
     const day = dayKey(now);
     const window = resolveWindow(config.window, now);
 
-    const facets = selectedFacets(config.selection);
-    if (facets.length === 0) throw new Error('先在「方向设置」里选至少一个方向');
+    const resolved = resolveSelection(config.selection);
+    if (resolved.nodes.length === 0) throw new Error('先在「选择方向」里选至少一个分类或方向');
 
-    const built = buildQuery(config.selection, window);
-    if (!built) throw new Error('所选方向还没有关键词，先补关键词');
+    const built = buildQuery(config.selection, window, { keywordFilter: config.keywordFilter });
+    if (!built) throw new Error('所选分类没有可用的 arXiv 分类');
 
+    job.phase = '请求 arXiv';
     const papers = await fetchSearch(built.query, { maxResults: config.scanPerRequest });
+
+    job.phase = '打分筛选';
     const ranked = rankPapers(papers, config.selection, {
+      keywordFilter: config.keywordFilter,
       minScore: config.minScore,
       sort: config.sort,
       maxItems: config.maxItems,
@@ -118,6 +161,7 @@ async function runRefresh(notesRoot) {
       fetchedAt: new Date(),
       papers: fresh,
       selection: config.selection,
+      filter: config.keywordFilter,
       sort: config.sort,
       stats: {
         scanned: papers.length,
@@ -127,13 +171,24 @@ async function runRefresh(notesRoot) {
         latestPublished,
         durationMs: Date.now() - startedAt,
         query: built.query,
+        keywordFiltered: built.useKeywords,
+        droppedTerms: built.droppedTerms,
+        broad: built.broad,
+        categoryCount: built.categoryCount,
+        termCount: built.termCount,
         selectionLabel: selectionLabel(config.selection),
         sortLabel: sortLabel(config.sort),
       },
     };
-    return staged;
-  } finally {
-    running = false;
+    job = { state: 'done', phase: '完成', startedAt, finishedAt: Date.now(), error: null };
+  } catch (error) {
+    job = {
+      state: 'error',
+      phase: '',
+      startedAt,
+      finishedAt: Date.now(),
+      error: String(error?.message ?? error),
+    };
   }
 }
 
@@ -164,7 +219,11 @@ export function apply(ctx, config) {
 
         if (method === 'POST' && route === '/refresh') {
           await readBody(req);
-          await runRefresh(notesRoot);
+          if (job.state === 'running') {
+            sendJson(res, 409, { ok: false, error: { message: '上一次抓取还没结束' } });
+            return;
+          }
+          void runRefresh(notesRoot);
           sendJson(res, 200, statePayload(notesRoot));
           return;
         }
@@ -196,12 +255,12 @@ export function apply(ctx, config) {
           }
           const current = loadConfig(notesRoot);
           const saved = saveConfig(notesRoot, { ...current, ...body.config });
-          sendJson(res, 200, { ok: true, config: saved, catalog: CATALOG });
+          sendJson(res, 200, { ok: true, config: saved, tree: TREE });
           return;
         }
 
         if (method === 'GET' && route === '/health') {
-          sendJson(res, 200, { ok: true, notesRoot, today: dayKey(), staged: Boolean(staged), facets: FACET_COUNT });
+          sendJson(res, 200, { ok: true, notesRoot, today: dayKey(), facets: FACET_COUNT, job: jobView() });
           return;
         }
 
