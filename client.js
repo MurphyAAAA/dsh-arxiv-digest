@@ -304,13 +304,28 @@ window.__ModuleLoader__.load({
       const toggleNode = (id) => {
         const node = nodeIndex.get(id);
         const covered = new Set(node.facetIds);
+        const checked = nodeState(id).checked;
         let nodes = chosenNodes.filter((item) => {
           const other = nodeIndex.get(item);
           if (!other) return !covered.has(item);
           return !other.facetIds.some((facetId) => covered.has(facetId));
         });
-        if (!nodeState(id).checked) nodes = [...nodes, id];
-        emit(nodes);
+        if (!checked) {
+          nodes = [...nodes, id];
+        } else {
+          // 它自己没被显式选中、只是被上层覆盖：把上层展开，保留这棵子树之外的方向
+          for (const item of chosenNodes) {
+            if (item === id) continue;
+            const other = nodeIndex.get(item);
+            if (!other) continue;
+            const overlaps = other.facetIds.some((facetId) => covered.has(facetId));
+            if (!overlaps) continue;
+            for (const facetId of other.facetIds) {
+              if (!covered.has(facetId)) nodes.push(facetId);
+            }
+          }
+        }
+        emit([...new Set(nodes)]);
       };
 
       const toggleFacet = (facetId) => {
@@ -410,7 +425,7 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-field' },
-          h('div', { className: 'axd-label' }, '勾了多个方向时怎么算'),
+          h('div', { className: 'axd-label' }, '勾了多个方向时怎么算（只在全部选择都是「方向」时生效）'),
           h(
             'div',
             { className: 'axd-row' },
@@ -539,7 +554,12 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-kw', style: { marginTop: 6 } },
-          '最低得分 = 关键词命中分数（标题命中按权重 ×2，摘要命中按权重 ×1）；勾了上层分类时不做关键词筛选，这个值不生效。',
+          '规则：勾「方向」= 分类范围内按关键词筛（交集/并集按上面选）；勾学科或领域 = 浏览该分类下的全部论文，不做关键词筛选。每个选择各自查询后合并，所以「持续学习 + 数学」会同时给你两边的结果。',
+        ),
+        h(
+          'div',
+          { className: 'axd-kw', style: { marginTop: 4 } },
+          '最低得分 = 关键词命中分数（标题 ×2、摘要 ×1）；浏览模式不筛关键词，这个值不生效。',
         ),
         status ? h('div', { className: 'axd-sub', style: { marginTop: 10 } }, status) : null,
         h(
@@ -671,6 +691,12 @@ window.__ModuleLoader__.load({
       }, []);
 
       const filterOn = data?.config?.keywordFilter !== false;
+      const facetIds = new Set();
+      for (const discipline of data?.tree ?? []) {
+        if (discipline.facets) for (const facet of discipline.facets) facetIds.add(facet.id);
+        for (const area of discipline.areas) for (const facet of area.facets) facetIds.add(facet.id);
+      }
+      const hasParent = (data?.config?.selection?.nodes ?? []).some((id) => !facetIds.has(id));
       const staged = data?.staged ?? null;
       const papers = staged?.papers ?? [];
       const stats = staged?.stats ?? null;
@@ -707,11 +733,16 @@ window.__ModuleLoader__.load({
           {
             className: 'axd-btn',
             type: 'button',
-            'data-active': String(filterOn),
-            title: filterOn ? '按方向关键词筛选' : '只按分类抓取，不筛关键词',
+            'data-active': String(filterOn && !hasParent),
+            disabled: hasParent,
+            title: hasParent
+              ? '勾了上层分类（学科/领域）时只按分类浏览，关键词筛选不生效'
+              : filterOn
+                ? '按方向关键词筛选'
+                : '只按分类抓取，不筛关键词',
             onClick: () => patchConfig({ keywordFilter: !filterOn }),
           },
-          filterOn ? '筛选：分类+关键词' : '筛选：只按分类',
+          hasParent ? '筛选：不适用（选了上层分类）' : filterOn ? '筛选：分类+关键词' : '筛选：只按分类',
         ),
         h('div', { className: 'axd-spacer' }),
         h(
