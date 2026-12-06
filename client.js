@@ -230,6 +230,7 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(data.config)));
       const [activeId, setActiveId] = useState(draft.topics[0]?.id ?? '');
       const [openGroups, setOpenGroups] = useState(() => new Set());
+      const [keywordText, setKeywordText] = useState({});
       const [status, setStatus] = useState('');
       const [saving, setSaving] = useState(false);
 
@@ -436,9 +437,12 @@ window.__ModuleLoader__.load({
                   h('label', { className: 'axd-label' }, '关键词权重（每行 "词:权重"，标题命中按 2 倍算）'),
                   h('textarea', {
                     className: 'axd-textarea',
-                    value: keywordsText(activeTopic.keywords),
-                    onChange: (event) =>
-                      updateTopic((topic) => ({ ...topic, keywords: parseKeywords(event.target.value) })),
+                    value: keywordText[activeTopic.id] ?? keywordsText(activeTopic.keywords),
+                    onChange: (event) => {
+                      const text = event.target.value;
+                      setKeywordText((current) => ({ ...current, [activeTopic.id]: text }));
+                      updateTopic((topic) => ({ ...topic, keywords: parseKeywords(text) }));
+                    },
                   }),
                 ),
               )
