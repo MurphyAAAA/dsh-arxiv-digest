@@ -235,7 +235,7 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'axd-line' },
           h('span', { className: 'axd-tag' }, paper.primary || paper.categories[0] || '—'),
-          `得分 ${paper.score} · ${paper.published.slice(0, 10)}`,
+          (paper.score > 0 ? `得分 ${paper.score}` : '按分类命中') + ` · ${paper.published.slice(0, 10)}`,
           authors ? ` · ${authors}` : '',
         ),
         facets ? h('div', { className: 'axd-line' }, `命中：${facets}`) : null,
