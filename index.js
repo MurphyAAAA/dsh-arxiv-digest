@@ -6,14 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { dayKey, fetchTopic, resolveWindow, sleep } from './lib/arxiv.js';
 import { TOPIC_DOMAINS } from './lib/topics.js';
+import { COMBO_PRESETS } from './lib/combos.js';
 import {
-  dayKey as dayKeyOf,
+  exportedIds,
+  exportedSummary,
   groupPapers,
   listDays,
   loadConfig,
-  readCandidates,
   saveConfig,
-  seenIds,
   writeExport,
 } from './lib/store.js';
 
@@ -22,7 +22,7 @@ export const inject = ['webServer'];
 const API_PREFIX = '/arxiv-digest/api';
 const DEFAULT_NOTES_ROOT = path.join(os.homedir(), 'arXiv日报');
 
-/** 最近一次抓取结果，只存在内存里；页面刷新后仍在，DSH 重启即丢。 */
+/** 最近一次抓取结果，只存在内存里；DSH 重启即丢。 */
 let staged = null;
 let running = false;
 
@@ -65,26 +65,19 @@ function readBody(req) {
   });
 }
 
-function statePayload(notesRoot, day) {
+function statePayload(notesRoot) {
   const config = loadConfig(notesRoot);
-  const saved = readCandidates(notesRoot, day);
+  const today = dayKey();
   return {
     ok: true,
     notesRoot,
     domains: TOPIC_DOMAINS,
+    combos: COMBO_PRESETS,
     config,
-    day,
-    days: listDays(notesRoot),
+    day: today,
+    days: listDays(notesRoot).slice(0, 30),
+    today: exportedSummary(notesRoot, today),
     staged,
-    saved: saved
-      ? {
-          day: saved.day,
-          exportedAt: saved.exportedAt ?? null,
-          window: saved.window,
-          stats: saved.stats,
-          groups: saved.groups,
-        }
-      : null,
   };
 }
 
@@ -95,7 +88,7 @@ async function runRefresh(notesRoot) {
   try {
     const config = loadConfig(notesRoot);
     const now = new Date();
-    const day = dayKeyOf(now);
+    const day = dayKey(now);
     const window = resolveWindow(config.window, now);
 
     const fetched = new Map();
@@ -123,15 +116,18 @@ async function runRefresh(notesRoot) {
       await sleep(3000);
     }
 
-    const seen = seenIds(notesRoot, config.dedupeDays);
+    const seen = exportedIds(notesRoot, config.dedupeDays);
     const { groups, stats } = groupPapers(config, fetched, { start: window.start });
-    const alreadyExported = groups.reduce(
-      (sum, group) => sum + group.papers.filter((paper) => seen.has(paper.id)).length,
-      0,
-    );
+    let duplicate = 0;
     const kept = groups.map((group) => ({
       ...group,
-      papers: group.papers.filter((paper) => !seen.has(paper.id)),
+      papers: group.papers.filter((paper) => {
+        if (seen.has(paper.id)) {
+          duplicate += 1;
+          return false;
+        }
+        return true;
+      }),
     }));
     const keptCount = kept.reduce((sum, group) => sum + group.papers.length, 0);
 
@@ -144,12 +140,11 @@ async function runRefresh(notesRoot) {
       stats: {
         ...stats,
         kept: keptCount,
-        alreadyExported,
+        alreadyExported: duplicate,
         latestPublished,
         durationMs: Date.now() - startedAt,
         failed,
       },
-      selectedIds: kept.flatMap((group) => group.papers.map((paper) => paper.id)),
     };
     return staged;
   } finally {
@@ -178,15 +173,14 @@ export function apply(ctx, config) {
         const method = (req.method ?? 'GET').toUpperCase();
 
         if (method === 'GET' && (route === '/state' || route === '/')) {
-          const day = url.searchParams.get('day') || dayKey();
-          sendJson(res, 200, statePayload(notesRoot, day));
+          sendJson(res, 200, statePayload(notesRoot));
           return;
         }
 
         if (method === 'POST' && route === '/refresh') {
           await readBody(req);
-          const result = await runRefresh(notesRoot);
-          sendJson(res, 200, statePayload(notesRoot, result.day));
+          await runRefresh(notesRoot);
+          sendJson(res, 200, statePayload(notesRoot));
           return;
         }
 
@@ -198,14 +192,14 @@ export function apply(ctx, config) {
           }
           const files = writeExport(notesRoot, staged);
           staged = { ...staged, exportedAt: new Date(), exported: files };
-          sendJson(res, 200, { ...statePayload(notesRoot, dayKey()), files });
+          sendJson(res, 200, { ...statePayload(notesRoot), files });
           return;
         }
 
         if (method === 'POST' && route === '/discard') {
           await readBody(req);
           staged = null;
-          sendJson(res, 200, statePayload(notesRoot, dayKey()));
+          sendJson(res, 200, statePayload(notesRoot));
           return;
         }
 
@@ -217,7 +211,7 @@ export function apply(ctx, config) {
           }
           const current = loadConfig(notesRoot);
           const saved = saveConfig(notesRoot, { ...current, ...body.config });
-          sendJson(res, 200, { ok: true, config: saved, domains: TOPIC_DOMAINS });
+          sendJson(res, 200, { ok: true, config: saved, domains: TOPIC_DOMAINS, combos: COMBO_PRESETS });
           return;
         }
 

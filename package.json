@@ -1,6 +1,6 @@
 {
   "name": "dsh-arxiv-digest",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "arXiv 每日新论文面板：按领域树与关键词筛选，写入笔记库",
