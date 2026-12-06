@@ -28,6 +28,28 @@ const TREE = ARXIV_GROUPS.map((group) => ({
 }));
 
 /** 检索词树：领域 → 主题 → 词。只是把可选词按层次摊开，勾一个词就搜那个词。 */
+/** 每个 arXiv 分类的默认检索词：分类名 + 所有标注了该分类的主题词。 */
+const CATEGORY_TERMS = (() => {
+  const map = new Map();
+  for (const group of ARXIV_GROUPS) {
+    for (const [id, name] of group.categories) {
+      map.set(id, { name, terms: new Set([name.toLowerCase()]) });
+    }
+  }
+  for (const discipline of CATALOG) {
+    for (const area of discipline.areas) {
+      for (const facet of area.facets) {
+        for (const category of facet.categories ?? []) {
+          const entry = map.get(category);
+          if (!entry) continue;
+          for (const term of Object.keys(facet.keywords ?? {})) entry.terms.add(term);
+        }
+      }
+    }
+  }
+  return map;
+})();
+
 const TERM_TREE = (() => {
   const used = new Set();
   return CATALOG.flatMap((discipline) =>
@@ -120,6 +142,11 @@ function statePayload(notesRoot) {
     notesRoot,
     tree: TREE,
     termTree: TERM_TREE,
+    categoryTerms: [...CATEGORY_TERMS.entries()].map(([id, value]) => ({
+      id,
+      name: value.name,
+      terms: [...value.terms],
+    })),
     config,
     label,
     day: today,
@@ -147,6 +174,9 @@ async function runRefresh(notesRoot) {
     const perCategory = Math.max(50, Math.min(1000, Math.ceil(config.scanPerRequest / scope.length)));
     const plan = buildQueries(scope, config.terms, config.match, window, { perCategory });
     if (!plan) throw new Error('检索式为空');
+    if (config.terms.length > 0 && plan.terms.length === 0) {
+      throw new Error('检索词里没有可用的英文词：arXiv 只按英文检索，中文词搜不到东西');
+    }
 
     const byId = new Map();
     const failures = [];
@@ -211,6 +241,7 @@ async function runRefresh(notesRoot) {
         queryCount: plan.queries.length,
         categoryCount: plan.categories.length,
         termCount: plan.terms.length,
+        skippedTerms: plan.skipped ?? [],
         label,
         sortLabel: config.sort === 'newest' ? '最新' : config.sort === 'balanced' ? '相关度×新鲜度' : '相关度',
         failures,

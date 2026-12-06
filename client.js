@@ -481,14 +481,19 @@ window.__ModuleLoader__.load({
             (() => {
               const allAreas = data.termTree ?? [];
               const scopeSet = new Set(draft.scope?.categories ?? []);
-              const tree = allAreas;
-              const q = termQuery.trim().toLowerCase();
-              const inLibrary = new Set();
-              for (const area of allAreas) {
-                for (const topic of area.topics) {
-                  for (const term of topic.terms) inLibrary.add(term.toLowerCase());
-                }
+              const libraryAll = new Set();
+              for (const entry of data.categoryTerms ?? []) {
+                for (const term of entry.terms) libraryAll.add(term.toLowerCase());
               }
+              const tree = (data.categoryTerms ?? [])
+                .filter((entry) => scopeSet.has(entry.id))
+                .map((entry) => ({
+                  id: entry.id,
+                  name: `${entry.id}  ${entry.name}`,
+                  topics: [{ id: `${entry.id}::default`, name: '默认检索词', terms: entry.terms }],
+                }));
+              const q = termQuery.trim().toLowerCase();
+              const inLibrary = libraryAll;
               const custom = terms.filter((term) => !inLibrary.has(term.toLowerCase()));
               const noScope = scopeSet.size === 0;
               const termState = (list) => {
