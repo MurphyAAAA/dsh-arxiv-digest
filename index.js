@@ -1,13 +1,12 @@
 /**
- * Host 半：按任意层级的选择抓取 arXiv，结果暂存在内存，导出时才写笔记目录。
- * 抓取是后台任务：POST /refresh 立即返回，前端轮询 /state 看进度。
+ * Host 半：按任意层级的选择抓取 arXiv（每个节点单独查询再合并），
+ * 结果暂存在内存，导出时才写笔记目录。抓取是后台任务，前端轮询 /state 看进度。
  */
 import os from 'node:os';
 import path from 'node:path';
-import { dayKey, fetchSearch, resolveWindow } from './lib/arxiv.js';
+import { dayKey, fetchSearch, resolveWindow, sleep } from './lib/arxiv.js';
 import { CATALOG, FACET_COUNT } from './lib/catalog.js';
-import { groupOf } from './lib/groups.js';
-import { buildQuery, rankPapers, resolveSelection } from './lib/query.js';
+import { queriesForSelection, rankPapers, resolveSelection } from './lib/query.js';
 import {
   exportedIds,
   exportedSummary,
@@ -27,28 +26,16 @@ const DEFAULT_NOTES_ROOT = path.join(os.homedir(), 'arXiv日报');
 const TREE = CATALOG.map((discipline) => ({
   id: `d:${discipline.id}`,
   name: discipline.name,
-  areas: discipline.areas.map((area) => {
-    const buckets = new Map();
-    for (const facet of area.facets) {
-      const group = groupOf(facet.id);
-      if (!buckets.has(group)) buckets.set(group, []);
-      buckets.get(group).push({
-        id: facet.id,
-        name: facet.name,
-        intro: facet.intro,
-        keywords: Object.keys(facet.keywords ?? {}).slice(0, 6),
-      });
-    }
-    return {
-      id: `a:${area.id}`,
-      name: area.name,
-      groups: [...buckets.entries()].map(([name, facets]) => ({
-        id: `g:${area.id}|${name}`,
-        name,
-        facets,
-      })),
-    };
-  }),
+  areas: discipline.areas.map((area) => ({
+    id: `a:${area.id}`,
+    name: area.name,
+    facets: area.facets.map((facet) => ({
+      id: facet.id,
+      name: facet.name,
+      intro: facet.intro,
+      keywords: Object.keys(facet.keywords ?? {}).slice(0, 6),
+    })),
+  })),
 }));
 
 let staged = null;
@@ -121,7 +108,7 @@ function statePayload(notesRoot) {
 }
 
 async function runRefresh(notesRoot) {
-  job = { state: 'running', phase: '构建检索式', startedAt: Date.now(), finishedAt: 0, error: null };
+  job = { state: 'running', phase: '准备查询', startedAt: Date.now(), finishedAt: 0, error: null };
   const startedAt = Date.now();
   try {
     const config = loadConfig(notesRoot);
@@ -132,13 +119,29 @@ async function runRefresh(notesRoot) {
     const resolved = resolveSelection(config.selection);
     if (resolved.nodes.length === 0) throw new Error('先在「选择方向」里选至少一个分类或方向');
 
-    const built = buildQuery(config.selection, window, { keywordFilter: config.keywordFilter });
-    if (!built) throw new Error('所选分类没有可用的 arXiv 分类');
+    const plan = queriesForSelection(config.selection, window, {
+      keywordFilter: config.keywordFilter,
+      totalCap: config.scanPerRequest,
+    });
+    if (!plan || plan.queries.length === 0) throw new Error('所选分类没有可用的 arXiv 分类');
 
-    job.phase = '请求 arXiv';
-    const papers = await fetchSearch(built.query, { maxResults: config.scanPerRequest });
+    const byId = new Map();
+    const failures = [];
+    for (let index = 0; index < plan.queries.length; index += 1) {
+      const item = plan.queries[index];
+      job.phase = `请求 arXiv（${index + 1}/${plan.queries.length}：${item.node.name}）`;
+      try {
+        const papers = await fetchSearch(item.query, { maxResults: item.maxResults });
+        for (const paper of papers) if (!byId.has(paper.id)) byId.set(paper.id, paper);
+      } catch (error) {
+        failures.push({ node: item.node.name, message: String(error?.message ?? error) });
+      }
+      if (index < plan.queries.length - 1) await sleep(1200);
+    }
+    if (byId.size === 0 && failures.length > 0) throw new Error(failures[0].message);
 
     job.phase = '打分筛选';
+    const papers = [...byId.values()];
     const ranked = rankPapers(papers, config.selection, {
       keywordFilter: config.keywordFilter,
       minScore: config.minScore,
@@ -170,12 +173,14 @@ async function runRefresh(notesRoot) {
         alreadyExported: ranked.length - fresh.length,
         latestPublished,
         durationMs: Date.now() - startedAt,
-        query: built.query,
-        keywordFiltered: built.useKeywords,
-        droppedTerms: built.droppedTerms,
-        broad: built.broad,
-        categoryCount: built.categoryCount,
-        termCount: built.termCount,
+        query: plan.queries.map((item) => `# ${item.node.name}（${item.maxResults}）\n${item.query}`).join('\n\n'),
+        queryCount: plan.queries.length,
+        keywordFiltered: plan.useKeywords,
+        droppedTerms: plan.droppedTerms,
+        broad: plan.broad,
+        facetCount: plan.facetCount,
+        termCount: plan.termCount,
+        failures,
         selectionLabel: selectionLabel(config.selection),
         sortLabel: sortLabel(config.sort),
       },
