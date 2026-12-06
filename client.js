@@ -479,15 +479,31 @@ window.__ModuleLoader__.load({
               onChange: (event) => setTermQuery(event.target.value),
             }),
             (() => {
-              const tree = data.termTree ?? [];
+              const allAreas = data.termTree ?? [];
+              const scopeSet = new Set(draft.scope?.categories ?? []);
+              const tree = allAreas
+                .map((area) => ({
+                  ...area,
+                  topics: area.topics.filter((topic) =>
+                    (topic.categories ?? []).some((category) => scopeSet.has(category)),
+                  ),
+                }))
+                .filter((area) => area.topics.length > 0);
               const q = termQuery.trim().toLowerCase();
               const inLibrary = new Set();
-              for (const area of tree) {
+              for (const area of allAreas) {
                 for (const topic of area.topics) {
                   for (const term of topic.terms) inLibrary.add(term.toLowerCase());
                 }
               }
               const custom = terms.filter((term) => !inLibrary.has(term.toLowerCase()));
+              if (scopeSet.size === 0) {
+                return h(
+                  'div',
+                  { className: 'axd-kw' },
+                  '先在左边选至少一个 arXiv 分类，右边才会列出这些分类下可用的检索词。',
+                );
+              }
               const termState = (list) => {
                 const count = list.filter((term) => termSet.has(term)).length;
                 return { count, total: list.length, checked: list.length > 0 && count === list.length, partial: count > 0 && count < list.length };

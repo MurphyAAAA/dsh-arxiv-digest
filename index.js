@@ -28,17 +28,32 @@ const TREE = ARXIV_GROUPS.map((group) => ({
 }));
 
 /** 检索词树：领域 → 主题 → 词。只是把可选词按层次摊开，勾一个词就搜那个词。 */
-const TERM_TREE = CATALOG.flatMap((discipline) =>
-  discipline.areas.map((area) => ({
-    id: area.id,
-    name: area.name,
-    topics: area.facets.map((facet) => ({
-      id: facet.id,
-      name: facet.name,
-      terms: [...new Set(Object.keys(facet.keywords ?? {}))],
-    })),
-  })),
-);
+const TERM_TREE = (() => {
+  const used = new Set();
+  return CATALOG.flatMap((discipline) =>
+    discipline.areas.map((area) => ({
+      id: area.id,
+      name: area.name,
+      topics: area.facets
+        .map((facet) => {
+          const terms = [];
+          for (const term of Object.keys(facet.keywords ?? {})) {
+            const key = term.toLowerCase();
+            if (used.has(key)) continue;
+            used.add(key);
+            terms.push(term);
+          }
+          return {
+            id: facet.id,
+            name: facet.name,
+            categories: facet.categories ?? [],
+            terms,
+          };
+        })
+        .filter((topic) => topic.terms.length > 0),
+    })).filter((area) => area.topics.length > 0),
+  );
+})();
 
 let staged = null;
 let job = { state: 'idle', phase: '', startedAt: 0, finishedAt: 0, error: null };
