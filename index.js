@@ -1,25 +1,20 @@
 /**
- * Host 半：arXiv 抓取、筛选、落盘，并通过本地 HTTP 路由给面板提供数据。
+ * Host 半：arXiv 抓取、筛选（暂存在内存），导出时才写笔记目录。
  * 安装型插件的浏览器半只能走 HTTP 与 Host 通信（host.call 仅动态插件可用）。
  */
-import path from 'node:path';
 import os from 'node:os';
+import path from 'node:path';
+import { dayKey, fetchTopic, resolveWindow, sleep } from './lib/arxiv.js';
+import { TOPIC_DOMAINS } from './lib/topics.js';
 import {
-  dayKey,
-  fetchTopic,
-  resolveWindow,
-  sleep,
-  startOfToday,
-} from './lib/arxiv.js';
-import { TAXONOMY } from './lib/taxonomy.js';
-import {
+  dayKey as dayKeyOf,
   groupPapers,
   listDays,
   loadConfig,
-  persistRun,
   readCandidates,
   saveConfig,
   seenIds,
+  writeExport,
 } from './lib/store.js';
 
 export const inject = ['webServer'];
@@ -27,6 +22,8 @@ export const inject = ['webServer'];
 const API_PREFIX = '/arxiv-digest/api';
 const DEFAULT_NOTES_ROOT = path.join(os.homedir(), 'arXiv日报');
 
+/** 最近一次抓取结果，只存在内存里；页面刷新后仍在，DSH 重启即丢。 */
+let staged = null;
 let running = false;
 
 function sendJson(res, status, payload) {
@@ -68,38 +65,37 @@ function readBody(req) {
   });
 }
 
-function statePayload(notesRoot, day, extra = {}) {
+function statePayload(notesRoot, day) {
   const config = loadConfig(notesRoot);
   const saved = readCandidates(notesRoot, day);
   return {
     ok: true,
     notesRoot,
-    taxonomy: TAXONOMY,
+    domains: TOPIC_DOMAINS,
     config,
     day,
     days: listDays(notesRoot),
+    staged,
     saved: saved
       ? {
           day: saved.day,
-          generatedAt: saved.generatedAt,
+          exportedAt: saved.exportedAt ?? null,
           window: saved.window,
           stats: saved.stats,
           groups: saved.groups,
         }
       : null,
-    ...extra,
   };
 }
 
 async function runRefresh(notesRoot) {
-  if (running) throw new Error('已经有一次抓取在进行中，请稍后再试');
+  if (running) throw new Error('上一次抓取还没结束，等它完成再点');
   running = true;
   const startedAt = Date.now();
   try {
     const config = loadConfig(notesRoot);
     const now = new Date();
-    // 抓到的东西一定属于「今天」，不接受把历史日期当抓取目标，避免覆盖旧日报。
-    const day = dayKey(now);
+    const day = dayKeyOf(now);
     const window = resolveWindow(config.window, now);
 
     const fetched = new Map();
@@ -118,28 +114,44 @@ async function runRefresh(notesRoot) {
         }
       } catch (error) {
         fetched.set(topic.id, []);
-        failed.push({ topicId: topic.id, topicName: topic.name, message: String(error?.message ?? error) });
+        failed.push({
+          topicId: topic.id,
+          topicName: topic.name,
+          message: String(error?.message ?? error),
+        });
       }
       await sleep(3000);
     }
 
-    const seen = seenIds(notesRoot, config.dedupeDays, { skipDay: day });
-    const { groups, stats } = groupPapers(config, fetched, { start: window.start, seen });
-    const payload = {
+    const seen = seenIds(notesRoot, config.dedupeDays);
+    const { groups, stats } = groupPapers(config, fetched, { start: window.start });
+    const alreadyExported = groups.reduce(
+      (sum, group) => sum + group.papers.filter((paper) => seen.has(paper.id)).length,
+      0,
+    );
+    const kept = groups.map((group) => ({
+      ...group,
+      papers: group.papers.filter((paper) => !seen.has(paper.id)),
+    }));
+    const keptCount = kept.reduce((sum, group) => sum + group.papers.length, 0);
+
+    staged = {
+      id: `${Date.now().toString(36)}`,
       day,
       window,
       fetchedAt: new Date(),
-      stats: { ...stats, durationMs: Date.now() - startedAt, failed, latestPublished },
-      groups,
+      groups: kept,
+      stats: {
+        ...stats,
+        kept: keptCount,
+        alreadyExported,
+        latestPublished,
+        durationMs: Date.now() - startedAt,
+        failed,
+      },
+      selectedIds: kept.flatMap((group) => group.papers.map((paper) => paper.id)),
     };
-    const files = persistRun(notesRoot, payload);
-    return {
-      day,
-      groups,
-      stats: payload.stats,
-      window,
-      files,
-    };
+    return staged;
   } finally {
     running = false;
   }
@@ -174,7 +186,26 @@ export function apply(ctx, config) {
         if (method === 'POST' && route === '/refresh') {
           await readBody(req);
           const result = await runRefresh(notesRoot);
-          sendJson(res, 200, statePayload(notesRoot, result.day, { result }));
+          sendJson(res, 200, statePayload(notesRoot, result.day));
+          return;
+        }
+
+        if (method === 'POST' && route === '/export') {
+          await readBody(req);
+          if (!staged) {
+            sendJson(res, 409, { ok: false, error: { message: '还没有暂存结果，先点「抓取」' } });
+            return;
+          }
+          const files = writeExport(notesRoot, staged);
+          staged = { ...staged, exportedAt: new Date(), exported: files };
+          sendJson(res, 200, { ...statePayload(notesRoot, dayKey()), files });
+          return;
+        }
+
+        if (method === 'POST' && route === '/discard') {
+          await readBody(req);
+          staged = null;
+          sendJson(res, 200, statePayload(notesRoot, dayKey()));
           return;
         }
 
@@ -186,12 +217,12 @@ export function apply(ctx, config) {
           }
           const current = loadConfig(notesRoot);
           const saved = saveConfig(notesRoot, { ...current, ...body.config });
-          sendJson(res, 200, { ok: true, config: saved, taxonomy: TAXONOMY });
+          sendJson(res, 200, { ok: true, config: saved, domains: TOPIC_DOMAINS });
           return;
         }
 
         if (method === 'GET' && route === '/health') {
-          sendJson(res, 200, { ok: true, notesRoot, today: startOfToday().toISOString() });
+          sendJson(res, 200, { ok: true, notesRoot, today: dayKey(), staged: Boolean(staged) });
           return;
         }
 

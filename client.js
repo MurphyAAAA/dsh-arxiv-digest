@@ -1,21 +1,21 @@
 /**
  * Client 半：左栏 arXiv 图标 + 主面板页面。
- * 运行在浏览器里，通过本地 HTTP 路由与 Host 半通信。
+ * 刷新 = 抓取并暂存在 Host 内存；导出 = 写进笔记目录。
  */
 window.__ModuleLoader__.load({
   id: 'dsh-arxiv-digest',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const { useState, useEffect, useMemo, useCallback } = React;
+    const { useState, useEffect, useCallback } = React;
 
     const API = '/arxiv-digest/api';
 
     const WINDOW_OPTIONS = [
-      { value: 'today', label: '今天 00:00 起', window: { mode: 'today' } },
-      { value: 'last24h', label: '最近 24 小时', window: { mode: 'last24h' } },
-      { value: 'h48', label: '最近 48 小时', window: { mode: 'hours', hours: 48 } },
-      { value: 'd7', label: '最近 7 天', window: { mode: 'days', days: 7 } },
+      { value: 'today', label: '今天 00:00 起' },
+      { value: 'last24h', label: '最近 24 小时' },
+      { value: 'h48', label: '最近 48 小时' },
+      { value: 'd7', label: '最近 7 天' },
     ];
 
     function windowValue(config) {
@@ -71,23 +71,28 @@ window.__ModuleLoader__.load({
     const CSS = `
       .axd-page { display: flex; flex-direction: column; height: 100%; min-height: 0;
         background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); }
-      .axd-head { display: flex; align-items: center; gap: 12px; padding: 18px 24px 12px;
+      .axd-head { display: flex; align-items: center; gap: 10px; padding: 18px 24px 12px;
         border-bottom: 1px solid var(--dsw-alias-border-l1); flex-wrap: wrap; }
-      .axd-title { font-size: 17px; font-weight: 600; margin: 0; }
+      .axd-title { font-size: 17px; font-weight: 600; margin: 0 6px 0 0; }
       .axd-sub { color: var(--dsw-alias-label-secondary); font-size: 12px; }
       .axd-spacer { flex: 1 1 auto; }
       .axd-btn { border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1);
         color: var(--dsw-alias-label-primary); border-radius: 8px; padding: 6px 12px; font-size: 13px;
-        cursor: pointer; line-height: 1.4; }
+        cursor: pointer; line-height: 1.4; white-space: nowrap; }
       .axd-btn:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); }
-      .axd-btn:disabled { opacity: .55; cursor: default; }
+      .axd-btn:disabled { opacity: .5; cursor: default; }
       .axd-btn-primary { background: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary);
         color: #fff; }
       .axd-select { border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1);
         color: var(--dsw-alias-label-primary); border-radius: 8px; padding: 6px 8px; font-size: 13px; }
-      .axd-meta { padding: 10px 24px; color: var(--dsw-alias-label-secondary); font-size: 12px;
-        display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-      .axd-chips { display: flex; gap: 8px; padding: 0 24px 12px; flex-wrap: wrap; }
+      .axd-meta { padding: 10px 24px 0; color: var(--dsw-alias-label-secondary); font-size: 12px;
+        display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+      .axd-banner { margin: 10px 24px 0; padding: 10px 14px; border-radius: 8px; font-size: 13px;
+        display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        border: 1px solid var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-label-primary);
+        background: var(--dsw-alias-bg-layer-1); }
+      .axd-banner-ok { border-color: var(--dsw-alias-state-success-primary); }
+      .axd-chips { display: flex; gap: 8px; padding: 12px 24px; flex-wrap: wrap; }
       .axd-chip { border: 1px solid var(--dsw-alias-border-l1); background: transparent; border-radius: 999px;
         padding: 4px 12px; font-size: 12px; color: var(--dsw-alias-label-secondary); cursor: pointer; }
       .axd-chip[data-active='true'] { background: var(--dsw-alias-bg-layer-2);
@@ -104,13 +109,14 @@ window.__ModuleLoader__.load({
         font-size: 12px; padding: 0; margin-top: 4px; }
       .axd-links { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; }
       .axd-links a { color: var(--dsw-alias-brand-primary); text-decoration: none; }
-      .axd-empty { padding: 48px 8px; text-align: center; color: var(--dsw-alias-label-secondary); font-size: 13px; }
-      .axd-error { margin: 12px 24px; padding: 10px 14px; border-radius: 8px; font-size: 13px;
+      .axd-empty { padding: 40px 8px; text-align: center; color: var(--dsw-alias-label-secondary); font-size: 13px;
+        line-height: 1.9; }
+      .axd-error { margin: 12px 24px 0; padding: 10px 14px; border-radius: 8px; font-size: 13px;
         border: 1px solid var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary); }
       .axd-tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px;
         background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); margin-right: 6px; }
       .axd-settings { flex: 1 1 auto; overflow: auto; padding: 16px 24px 32px; min-height: 0; }
-      .axd-grid { display: grid; grid-template-columns: minmax(180px, 220px) 1fr; gap: 18px; align-items: start; }
+      .axd-grid { display: grid; grid-template-columns: minmax(190px, 240px) 1fr; gap: 18px; align-items: start; }
       .axd-list { border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; overflow: hidden; }
       .axd-list-item { padding: 8px 12px; font-size: 13px; cursor: pointer; display: flex; gap: 8px;
         justify-content: space-between; border-bottom: 1px solid var(--dsw-alias-border-l1); }
@@ -121,14 +127,15 @@ window.__ModuleLoader__.load({
       .axd-input, .axd-textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--dsw-alias-border-l2);
         background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); border-radius: 8px;
         padding: 7px 10px; font-size: 13px; font-family: inherit; }
-      .axd-textarea { min-height: 150px; resize: vertical; line-height: 1.5; }
+      .axd-textarea { min-height: 160px; resize: vertical; line-height: 1.5; }
       .axd-group { border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; margin-bottom: 8px; }
       .axd-group-head { padding: 8px 12px; font-size: 13px; cursor: pointer; display: flex; gap: 8px;
         justify-content: space-between; background: var(--dsw-alias-bg-layer-1); border-radius: 8px; }
       .axd-group-body { padding: 6px 12px 12px; }
-      .axd-archive { margin: 6px 0 2px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
-      .axd-check { display: flex; gap: 8px; align-items: baseline; font-size: 12px; padding: 3px 0; cursor: pointer; }
-      .axd-check span.axd-cat { color: var(--dsw-alias-label-secondary); font-family: ui-monospace, monospace; }
+      .axd-check { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; padding: 5px 0; cursor: pointer; }
+      .axd-check input { margin-top: 2px; }
+      .axd-check-b { display: flex; flex-direction: column; gap: 2px; }
+      .axd-intro { color: var(--dsw-alias-label-secondary); font-size: 11px; }
       .axd-row { display: flex; gap: 12px; }
       .axd-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
     `;
@@ -185,11 +192,7 @@ window.__ModuleLoader__.load({
           `得分 ${paper.score} · ${paper.published.slice(0, 10)}`,
           authors ? ` · ${authors}` : '',
         ),
-        h(
-          'div',
-          { className: 'axd-line' },
-          `命中：${paper.hits.slice(0, 6).join('、') || '—'}`,
-        ),
+        h('div', { className: 'axd-line' }, `为什么选它：命中 ${paper.hits.slice(0, 6).join('、') || '—'}`),
         h('p', { className: 'axd-usum' }, summary),
         long
           ? h(
@@ -229,52 +232,49 @@ window.__ModuleLoader__.load({
     function Settings({ data, onClose, onSaved }) {
       const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(data.config)));
       const [activeId, setActiveId] = useState(draft.topics[0]?.id ?? '');
-      const [openGroups, setOpenGroups] = useState(() => new Set());
+      const [openDomains, setOpenDomains] = useState(() => new Set([data.domains?.[0]?.id].filter(Boolean)));
       const [keywordText, setKeywordText] = useState({});
       const [status, setStatus] = useState('');
       const [saving, setSaving] = useState(false);
 
+      const selected = new Set(draft.topics.map((topic) => topic.id));
       const activeTopic = draft.topics.find((topic) => topic.id === activeId) ?? draft.topics[0];
-      const taxonomy = data.taxonomy ?? [];
 
-      const updateTopic = (mutate) => {
+      const findCatalog = (id) => {
+        for (const domain of data.domains ?? []) {
+          const topic = domain.topics.find((item) => item.id === id);
+          if (topic) return { domain, topic };
+        }
+        return null;
+      };
+
+      const toggleTopic = (catalogTopic) => {
+        setDraft((current) => {
+          const has = current.topics.some((topic) => topic.id === catalogTopic.id);
+          if (has) {
+            return { ...current, topics: current.topics.filter((topic) => topic.id !== catalogTopic.id) };
+          }
+          return {
+            ...current,
+            topics: [
+              ...current.topics,
+              {
+                id: catalogTopic.id,
+                name: catalogTopic.name,
+                categories: [...catalogTopic.categories],
+                keywords: { ...catalogTopic.keywords },
+              },
+            ],
+          };
+        });
+        setActiveId(catalogTopic.id);
+      };
+
+      const updateActive = (mutate) => {
         setDraft((current) => ({
           ...current,
           topics: current.topics.map((topic) => (topic.id === activeId ? mutate(topic) : topic)),
         }));
-      };
-
-      const toggleCategory = (categoryId) => {
-        if (!activeTopic) return;
-        updateTopic((topic) => {
-          const has = topic.categories.includes(categoryId);
-          return {
-            ...topic,
-            categories: has
-              ? topic.categories.filter((item) => item !== categoryId)
-              : [...topic.categories, categoryId],
-          };
-        });
-      };
-
-      const addTopic = () => {
-        const id = `topic-${Date.now().toString(36)}`;
-        setDraft((current) => ({
-          ...current,
-          topics: [
-            ...current.topics,
-            { id, name: '新领域', categories: [], keywords: {} },
-          ],
-        }));
-        setActiveId(id);
-      };
-
-      const removeTopic = (id) => {
-        setDraft((current) => ({
-          ...current,
-          topics: current.topics.filter((topic) => topic.id !== id),
-        }));
-        if (id === activeId) setActiveId(draft.topics.find((topic) => topic.id !== id)?.id ?? '');
       };
 
       const save = async () => {
@@ -291,167 +291,148 @@ window.__ModuleLoader__.load({
         }
       };
 
-      const groupBody = (group) => {
-        if (!openGroups.has(group.id)) return null;
-        return h(
-          'div',
-          { className: 'axd-group-body' },
-          group.archives.map((archive) =>
-            h(
-              'div',
-              { key: archive.id },
-              archive.name ? h('div', { className: 'axd-archive' }, archive.name) : null,
-              archive.categories.map((category) =>
-                h(
-                  'label',
-                  { key: category.id, className: 'axd-check' },
-                  h('input', {
-                    type: 'checkbox',
-                    checked: activeTopic?.categories.includes(category.id) ?? false,
-                    onChange: () => toggleCategory(category.id),
-                  }),
-                  h('span', { className: 'axd-cat' }, category.id),
-                  h('span', null, category.name),
-                ),
-              ),
-            ),
-          ),
-        );
-      };
-
       return h(
         'div',
         { className: 'axd-settings' },
         h(
           'div',
           { className: 'axd-sub', style: { marginBottom: 12 } },
-          '改动要点最下面的「保存配置」才会生效；返回会丢弃未保存的改动。',
+          '勾选你要追的研究方向（不是 arXiv 的行政分类）。改动要点最下面的「保存配置」；返回会丢弃未保存的改动。',
         ),
-        h('div', { className: 'axd-grid' },
+        h(
+          'div',
+          { className: 'axd-grid' },
           h(
             'div',
             null,
+            h('div', { className: 'axd-label' }, `已选方向（${draft.topics.length}）`),
             h(
               'div',
               { className: 'axd-list' },
-              draft.topics.map((topic) =>
-                h(
-                  'div',
-                  {
-                    key: topic.id,
-                    className: 'axd-list-item',
-                    'data-active': String(topic.id === activeTopic?.id),
-                    onClick: () => setActiveId(topic.id),
-                  },
-                  h('span', null, topic.name),
-                  h(
-                    'button',
-                    {
-                      className: 'axd-more',
-                      type: 'button',
-                      onClick: (event) => {
-                        event.stopPropagation();
-                        removeTopic(topic.id);
-                      },
-                    },
-                    '删除',
-                  ),
-                ),
-              ),
-            ),
-            h(
-              'button',
-              { className: 'axd-btn', type: 'button', style: { marginTop: 8, width: '100%' }, onClick: addTopic },
-              '+ 新增领域',
-            ),
-          ),
-          activeTopic
-            ? h(
-                'div',
-                null,
-                h(
-                  'div',
-                  { className: 'axd-field' },
-                  h('label', { className: 'axd-label' }, '领域名称'),
-                  h('input', {
-                    className: 'axd-input',
-                    value: activeTopic.name,
-                    onChange: (event) => updateTopic((topic) => ({ ...topic, name: event.target.value })),
-                  }),
-                ),
-                h('div', { className: 'axd-row' },
-                  h(
-                    'div',
-                    { className: 'axd-field', style: { flex: '1 1 120px' } },
-                    h('label', { className: 'axd-label' }, '最低得分'),
-                    h('input', {
-                      className: 'axd-input',
-                      type: 'number',
-                      value: draft.minScore,
-                      onChange: (event) =>
-                        setDraft((current) => ({ ...current, minScore: Number(event.target.value) || 0 })),
-                    }),
-                  ),
-                  h(
-                    'div',
-                    { className: 'axd-field', style: { flex: '1 1 120px' } },
-                    h('label', { className: 'axd-label' }, '每领域上限'),
-                    h('input', {
-                      className: 'axd-input',
-                      type: 'number',
-                      value: draft.maxPerTopic,
-                      onChange: (event) =>
-                        setDraft((current) => ({ ...current, maxPerTopic: Number(event.target.value) || 15 })),
-                    }),
-                  ),
-                ),
-                h('div', { className: 'axd-label' }, `arXiv 分类（已选 ${activeTopic.categories.length}）`),
-                taxonomy.map((group) =>
-                  h(
-                    'div',
-                    { key: group.id, className: 'axd-group' },
+              draft.topics.length === 0
+                ? h('div', { className: 'axd-list-item' }, '还没选')
+                : draft.topics.map((topic) =>
                     h(
                       'div',
                       {
-                        className: 'axd-group-head',
-                        onClick: () =>
-                          setOpenGroups((current) => {
-                            const next = new Set(current);
-                            if (next.has(group.id)) next.delete(group.id);
-                            else next.add(group.id);
-                            return next;
-                          }),
+                        key: topic.id,
+                        className: 'axd-list-item',
+                        'data-active': String(topic.id === activeTopic?.id),
+                        onClick: () => setActiveId(topic.id),
                       },
-                      h('span', null, `${group.name}　${group.nameEn}`),
-                      h(
-                        'span',
-                        null,
-                        `${group.archives.reduce(
-                          (sum, archive) =>
-                            sum + archive.categories.filter((item) => activeTopic.categories.includes(item.id)).length,
-                          0,
-                        )} 选`,
-                      ),
+                      h('span', null, topic.name),
                     ),
-                    groupBody(group),
                   ),
-                ),
+            ),
+            h(
+              'div',
+              { className: 'axd-row', style: { marginTop: 12 } },
+              h(
+                'div',
+                { className: 'axd-field', style: { flex: '1 1 90px' } },
+                h('label', { className: 'axd-label' }, '最低得分'),
+                h('input', {
+                  className: 'axd-input',
+                  type: 'number',
+                  value: draft.minScore,
+                  onChange: (event) =>
+                    setDraft((current) => ({ ...current, minScore: Number(event.target.value) || 0 })),
+                }),
+              ),
+              h(
+                'div',
+                { className: 'axd-field', style: { flex: '1 1 90px' } },
+                h('label', { className: 'axd-label' }, '每方向上限'),
+                h('input', {
+                  className: 'axd-input',
+                  type: 'number',
+                  value: draft.maxPerTopic,
+                  onChange: (event) =>
+                    setDraft((current) => ({ ...current, maxPerTopic: Number(event.target.value) || 20 })),
+                }),
+              ),
+            ),
+          ),
+          h(
+            'div',
+            null,
+            (data.domains ?? []).map((domain) =>
+              h(
+                'div',
+                { key: domain.id, className: 'axd-group' },
                 h(
                   'div',
+                  {
+                    className: 'axd-group-head',
+                    onClick: () =>
+                      setOpenDomains((current) => {
+                        const next = new Set(current);
+                        if (next.has(domain.id)) next.delete(domain.id);
+                        else next.add(domain.id);
+                        return next;
+                      }),
+                  },
+                  h('span', null, domain.name),
+                  h(
+                    'span',
+                    { className: 'axd-intro' },
+                    `${domain.topics.filter((topic) => selected.has(topic.id)).length} 选`,
+                  ),
+                ),
+                openDomains.has(domain.id)
+                  ? h(
+                      'div',
+                      { className: 'axd-group-body' },
+                      domain.intro ? h('div', { className: 'axd-intro', style: { marginBottom: 6 } }, domain.intro) : null,
+                      domain.topics.map((topic) =>
+                        h(
+                          'label',
+                          { key: topic.id, className: 'axd-check' },
+                          h('input', {
+                            type: 'checkbox',
+                            checked: selected.has(topic.id),
+                            onChange: () => toggleTopic(topic),
+                          }),
+                          h(
+                            'span',
+                            { className: 'axd-check-b' },
+                            h('span', { style: { fontSize: 13 } }, topic.name),
+                            h('span', { className: 'axd-intro' }, topic.intro),
+                          ),
+                        ),
+                      ),
+                    )
+                  : null,
+              ),
+            ),
+            activeTopic
+              ? h(
+                  'div',
                   { className: 'axd-field', style: { marginTop: 14 } },
-                  h('label', { className: 'axd-label' }, '关键词权重（每行 "词:权重"，标题命中按 2 倍算）'),
+                  h(
+                    'label',
+                    { className: 'axd-label' },
+                    `「${activeTopic.name}」的关键词（每行 "词:权重"，标题命中按 2 倍计分）`,
+                  ),
                   h('textarea', {
                     className: 'axd-textarea',
                     value: keywordText[activeTopic.id] ?? keywordsText(activeTopic.keywords),
                     onChange: (event) => {
                       const text = event.target.value;
                       setKeywordText((current) => ({ ...current, [activeTopic.id]: text }));
-                      updateTopic((topic) => ({ ...topic, keywords: parseKeywords(text) }));
+                      updateActive((topic) => ({ ...topic, keywords: parseKeywords(text) }));
                     },
                   }),
-                ),
-              )
-            : h('div', { className: 'axd-empty' }, '还没有领域，先新增一个。'),
+                )
+              : null,
+            activeTopic && findCatalog(activeTopic.id)
+              ? h(
+                  'div',
+                  { className: 'axd-intro' },
+                  `抓取范围提示：${(findCatalog(activeTopic.id).topic.categories || []).join(', ')}`,
+                )
+              : null,
+          ),
         ),
         status ? h('div', { className: 'axd-sub', style: { marginTop: 12 } }, status) : null,
         h(
@@ -460,12 +441,7 @@ window.__ModuleLoader__.load({
           h('button', { className: 'axd-btn', type: 'button', onClick: onClose }, '返回'),
           h(
             'button',
-            {
-              className: 'axd-btn axd-btn-primary',
-              type: 'button',
-              disabled: saving,
-              onClick: save,
-            },
+            { className: 'axd-btn axd-btn-primary', type: 'button', disabled: saving, onClick: save },
             saving ? '保存中…' : '保存配置',
           ),
         ),
@@ -475,28 +451,26 @@ window.__ModuleLoader__.load({
     function Page() {
       const [data, setData] = useState(null);
       const [error, setError] = useState('');
+      const [notice, setNotice] = useState('');
       const [busy, setBusy] = useState(false);
       const [refreshing, setRefreshing] = useState(false);
+      const [exporting, setExporting] = useState(false);
       const [view, setView] = useState('list');
       const [filter, setFilter] = useState('all');
       const [day, setDay] = useState('');
 
-      const load = useCallback(
-        async (targetDay) => {
-          setBusy(true);
-          setError('');
-          try {
-            const query = targetDay ? `?day=${encodeURIComponent(targetDay)}` : '';
-            const payload = await apiFetch(`/state${query}`);
-            setData(payload);
-          } catch (cause) {
-            setError(cause.message);
-          } finally {
-            setBusy(false);
-          }
-        },
-        [],
-      );
+      const load = useCallback(async (targetDay) => {
+        setBusy(true);
+        setError('');
+        try {
+          const query = targetDay ? `?day=${encodeURIComponent(targetDay)}` : '';
+          setData(await apiFetch(`/state${query}`));
+        } catch (cause) {
+          setError(cause.message);
+        } finally {
+          setBusy(false);
+        }
+      }, []);
 
       useEffect(() => {
         load(day || undefined);
@@ -505,18 +479,33 @@ window.__ModuleLoader__.load({
       const refresh = useCallback(async () => {
         setRefreshing(true);
         setError('');
+        setNotice('');
         try {
           const payload = await apiFetch('/refresh', { method: 'POST', body: '{}' });
           setData(payload);
-          setDay('');
-          const failed = payload?.result?.stats?.failed ?? [];
+          const failed = payload?.staged?.stats?.failed ?? [];
           if (failed.length > 0) {
-            setError(`部分领域抓取失败：${failed.map((item) => item.topicName).join('、')}`);
+            setError(`有方向抓取失败：${failed.map((item) => item.topicName).join('、')}`);
           }
         } catch (cause) {
           setError(cause.message);
         } finally {
           setRefreshing(false);
+        }
+      }, []);
+
+      const exportNow = useCallback(async () => {
+        setExporting(true);
+        setError('');
+        try {
+          const payload = await apiFetch('/export', { method: 'POST', body: '{}' });
+          setData(payload);
+          setNotice(`已写入 ${payload?.files?.dailyFile ?? '笔记目录'}`);
+          setDay('');
+        } catch (cause) {
+          setError(cause.message);
+        } finally {
+          setExporting(false);
         }
       }, []);
 
@@ -534,7 +523,10 @@ window.__ModuleLoader__.load({
         [data],
       );
 
-      const groups = data?.saved?.groups ?? [];
+      const staged = data?.staged ?? null;
+      const savedData = data?.saved ?? null;
+      const groups = staged ? staged.groups : savedData?.groups ?? [];
+      const stats = staged ? staged.stats : savedData?.stats ?? null;
       const total = groups.reduce((sum, group) => sum + group.papers.length, 0);
       const shown = filter === 'all' ? groups : groups.filter((group) => group.topicId === filter);
 
@@ -568,17 +560,23 @@ window.__ModuleLoader__.load({
         h(
           'button',
           { className: 'axd-btn', type: 'button', onClick: () => setView(view === 'settings' ? 'list' : 'settings') },
-          view === 'settings' ? '返回列表' : '领域设置',
+          view === 'settings' ? '返回列表' : '方向设置',
+        ),
+        h(
+          'button',
+          { className: 'axd-btn', type: 'button', disabled: refreshing || !data, onClick: refresh },
+          refreshing ? '抓取中…' : '抓取',
         ),
         h(
           'button',
           {
             className: 'axd-btn axd-btn-primary',
             type: 'button',
-            disabled: refreshing || !data,
-            onClick: refresh,
+            disabled: exporting || !staged,
+            title: staged ? '把暂存结果写进笔记目录' : '先抓取，再导出',
+            onClick: exportNow,
           },
-          refreshing ? '抓取中…' : '刷新',
+          exporting ? '导出中…' : '导出到笔记',
         ),
       );
 
@@ -598,7 +596,6 @@ window.__ModuleLoader__.load({
         );
       }
 
-      const stats = data?.saved?.stats;
       const meta = h(
         'div',
         { className: 'axd-meta' },
@@ -606,15 +603,33 @@ window.__ModuleLoader__.load({
           ? h(
               'span',
               null,
-              `窗口 ${formatLocal(data.saved.window?.start)} → ${formatLocal(data.saved.window?.end)}｜扫描 ${
-                stats.scanned
-              } 篇，命中 ${total} 篇${stats.durationMs ? `｜用时 ${(stats.durationMs / 1000).toFixed(1)}s` : ''}`,
+              `扫描 ${stats.scanned} 篇 → 筛出 ${stats.kept ?? total} 篇` +
+                (stats.alreadyExported ? `（另有 ${stats.alreadyExported} 篇之前已导出，跳过）` : '') +
+                (staged ? `｜窗口 ${formatLocal(staged.window?.start)} → ${formatLocal(staged.window?.end)}` : '') +
+                (stats.durationMs ? `｜用时 ${(stats.durationMs / 1000).toFixed(1)}s` : ''),
             )
-          : h('span', null, '还没有这个日期的数据，点「刷新」抓取。'),
-        data?.saved?.generatedAt
-          ? h('span', null, `生成于 ${formatLocal(data.saved.generatedAt)}`)
-          : null,
+          : h('span', null, staged ? '' : '还没有数据，点「抓取」把 arXiv 上的新论文拉下来（只暂存，不写笔记）。'),
       );
+
+      const banner = staged
+        ? h(
+            'div',
+            { className: 'axd-banner' },
+            h(
+              'span',
+              null,
+              staged.exportedAt
+                ? `这份结果已经导出过（${formatLocal(staged.exportedAt)}），再导出会按 arXiv ID 合并进当天日报。`
+                : `暂存了 ${total} 篇，还没写进笔记目录。`,
+            ),
+            h('div', { className: 'axd-spacer' }),
+            h(
+              'button',
+              { className: 'axd-btn axd-btn-primary', type: 'button', disabled: exporting, onClick: exportNow },
+              exporting ? '导出中…' : '导出到笔记',
+            ),
+          )
+        : null;
 
       return h(
         'div',
@@ -622,6 +637,8 @@ window.__ModuleLoader__.load({
         h('style', null, CSS),
         head,
         error ? h('div', { className: 'axd-error' }, error) : null,
+        notice ? h('div', { className: 'axd-banner axd-banner-ok' }, notice) : null,
+        banner,
         meta,
         h(
           'div',
@@ -636,19 +653,21 @@ window.__ModuleLoader__.load({
             },
             `全部 ${total}`,
           ),
-          groups.map((group) =>
-            h(
-              'button',
-              {
-                key: group.topicId,
-                type: 'button',
-                className: 'axd-chip',
-                'data-active': String(filter === group.topicId),
-                onClick: () => setFilter(group.topicId),
-              },
-              `${group.topicName} ${group.papers.length}`,
+          groups
+            .filter((group) => group.papers.length > 0)
+            .map((group) =>
+              h(
+                'button',
+                {
+                  key: group.topicId,
+                  type: 'button',
+                  className: 'axd-chip',
+                  'data-active': String(filter === group.topicId),
+                  onClick: () => setFilter(group.topicId),
+                },
+                `${group.topicName} ${group.papers.length}`,
+              ),
             ),
-          ),
         ),
         h(
           'div',
@@ -659,10 +678,13 @@ window.__ModuleLoader__.load({
                 'div',
                 { className: 'axd-empty' },
                 stats?.latestPublished
-                  ? `扫描了 ${stats.scanned} 篇，最新一篇发布于 ${formatLocal(stats.latestPublished)}；这个窗口内没有新的。`
+                  ? `扫描了 ${stats.scanned} 篇，最新一篇发布于 ${formatLocal(stats.latestPublished)}；这个窗口内没有符合条件的新论文。`
                   : '这个窗口内没有新论文。',
-                h('div', { style: { marginTop: 10, fontSize: 12 } },
-                  'arXiv 在美东时间 20:00（北京时间次日 09:00）公布一批，周末不公布，所以早上太早或周末刷新可能是空的。'),
+                h(
+                  'div',
+                  { style: { marginTop: 10, fontSize: 12 } },
+                  'arXiv 在美东时间 20:00（北京时间次日 09:00）公布一批，周末不公布，所以早上太早或周末抓取可能是空的。',
+                ),
               )
             : null,
           shown.map((group) =>
