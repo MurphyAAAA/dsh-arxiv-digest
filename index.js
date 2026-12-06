@@ -98,6 +98,8 @@ async function runRefresh(notesRoot) {
       try {
         const papers = await fetchTopic(topic, {
           maxResults: Math.max(config.scanPerTopic, config.maxPerTopic * 4),
+          start: window.start,
+          end: window.end,
         });
         fetched.set(topic.id, papers);
         for (const paper of papers) {
