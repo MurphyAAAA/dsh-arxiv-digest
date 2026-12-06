@@ -1,20 +1,18 @@
 /**
- * Host 半：按任意层级的选择抓取 arXiv（每个节点单独查询再合并），
- * 结果暂存在内存，导出时才写笔记目录。抓取是后台任务，前端轮询 /state 看进度。
+ * Host 半：范围（arXiv 分类）+ 检索词 → 检索；结果暂存，导出才写笔记。
  */
 import os from 'node:os';
 import path from 'node:path';
 import { dayKey, fetchSearch, resolveWindow, sleep } from './lib/arxiv.js';
-import { CATALOG, FACET_COUNT } from './lib/catalog.js';
-import { queriesForSelection, rankPapers, resolveSelection } from './lib/query.js';
+import { ARXIV_GROUPS, CATEGORY_SET } from './lib/arxivTaxonomy.js';
+import { CATALOG } from './lib/catalog.js';
+import { buildQueries, rankPapers, scopeLabel } from './lib/query.js';
 import {
   exportedIds,
   exportedSummary,
   listDays,
   loadConfig,
   saveConfig,
-  selectionLabel,
-  sortLabel,
   writeExport,
 } from './lib/store.js';
 
@@ -23,36 +21,23 @@ export const inject = ['webServer'];
 const API_PREFIX = '/arxiv-digest/api';
 const DEFAULT_NOTES_ROOT = path.join(os.homedir(), 'arXiv日报');
 
-function facetView(facet) {
-  return {
-    id: facet.id,
-    name: facet.name,
-    intro: facet.intro,
-    keywords: facet.keywords ?? {},
-  };
-}
+const TREE = ARXIV_GROUPS.map((group) => ({
+  id: `g:${group.id}`,
+  name: group.name,
+  categories: group.categories.map(([id, name]) => ({ id, name })),
+}));
 
-const TREE = CATALOG.map((discipline) => {
-  // 只有一个领域时，把方向直接挂到学科下，避免「物理 → 物理」这种空转层级
-  if (discipline.areas.length === 1) {
-    return {
-      id: `d:${discipline.id}`,
-      name: discipline.name,
-      facets: discipline.areas[0].facets.map(facetView),
-      areas: [],
-    };
-  }
-  return {
-    id: `d:${discipline.id}`,
-    name: discipline.name,
-    facets: null,
-    areas: discipline.areas.map((area) => ({
-      id: `a:${area.id}`,
-      name: area.name,
-      facets: area.facets.map(facetView),
+/** 可选的检索词：按主题分组（主题只是给你找词用的，不是分类） */
+const TERM_GROUPS = CATALOG.flatMap((discipline) =>
+  discipline.areas.flatMap((area) =>
+    area.facets.map((facet) => ({
+      id: facet.id,
+      group: area.name,
+      name: facet.name,
+      terms: Object.keys(facet.keywords ?? {}),
     })),
-  };
-});
+  ),
+);
 
 let staged = null;
 let job = { state: 'idle', phase: '', startedAt: 0, finishedAt: 0, error: null };
@@ -110,12 +95,17 @@ function jobView() {
 function statePayload(notesRoot) {
   const config = loadConfig(notesRoot);
   const today = dayKey();
+  const label =
+    config.terms.length > 0
+      ? `${scopeLabel(config.scope.categories)}｜${config.terms.join(config.match === 'and' ? ' + ' : ' 或 ')}`
+      : `${scopeLabel(config.scope.categories)}（浏览）`;
   return {
     ok: true,
     notesRoot,
     tree: TREE,
-    facetCount: FACET_COUNT,
+    termGroups: TERM_GROUPS,
     config,
+    label,
     day: today,
     days: listDays(notesRoot).slice(0, 30),
     today: exportedSummary(notesRoot, today),
@@ -135,27 +125,27 @@ async function runRefresh(notesRoot) {
     const day = dayKey(now);
     const window = resolveWindow(config.window, now);
 
-    const resolved = resolveSelection(config.selection);
-    if (resolved.nodes.length === 0) throw new Error('先在「选择方向」里选至少一个分类或方向');
+    const scope = config.scope.categories.filter((id) => CATEGORY_SET.has(id));
+    if (scope.length === 0) throw new Error('先在「设置」里选至少一个 arXiv 分类');
 
-    const plan = queriesForSelection(config.selection, window, {
-      keywordFilter: config.keywordFilter,
-      totalCap: config.scanPerRequest,
-      overrides: config.keywordOverrides,
-    });
-    if (!plan || plan.queries.length === 0) throw new Error('所选分类没有可用的 arXiv 分类');
+    const perCategory = Math.max(50, Math.min(1000, Math.ceil(config.scanPerRequest / scope.length)));
+    const plan = buildQueries(scope, config.terms, config.match, window, { perCategory });
+    if (!plan) throw new Error('检索式为空');
 
     const byId = new Map();
     const failures = [];
     for (let index = 0; index < plan.queries.length; index += 1) {
       if (controller.signal.aborted) throw new Error('已取消');
       const item = plan.queries[index];
-      job.phase = `请求 arXiv（${index + 1}/${plan.queries.length}：${item.node.name}）`;
+      job.phase = `请求 arXiv（${index + 1}/${plan.queries.length}：${item.category}）`;
       try {
-        const papers = await fetchSearch(item.query, { maxResults: item.maxResults, signal: controller.signal });
+        const papers = await fetchSearch(item.query, {
+          maxResults: item.maxResults,
+          signal: controller.signal,
+        });
         for (const paper of papers) if (!byId.has(paper.id)) byId.set(paper.id, paper);
       } catch (error) {
-        failures.push({ node: item.node.name, message: String(error?.message ?? error) });
+        failures.push({ category: item.category, message: String(error?.message ?? error) });
       }
       if (index < plan.queries.length - 1) await sleep(1200);
     }
@@ -163,13 +153,13 @@ async function runRefresh(notesRoot) {
 
     job.phase = '打分筛选';
     const papers = [...byId.values()];
-    const ranked = rankPapers(papers, config.selection, {
-      keywordFilter: config.keywordFilter,
+    const ranked = rankPapers(papers, {
+      terms: config.terms,
+      match: config.match,
       minScore: config.minScore,
       sort: config.sort,
       maxItems: config.maxItems,
       now,
-      overrides: config.keywordOverrides,
     });
 
     const seen = exportedIds(notesRoot, config.dedupeDays);
@@ -178,6 +168,10 @@ async function runRefresh(notesRoot) {
       (latest, paper) => (!latest || new Date(paper.published) > new Date(latest) ? paper.published : latest),
       null,
     );
+    const label =
+      config.terms.length > 0
+        ? `${scopeLabel(plan.categories)}｜${config.terms.join(config.match === 'and' ? ' + ' : ' 或 ')}`
+        : `${scopeLabel(plan.categories)}（浏览）`;
 
     staged = {
       id: `${Date.now().toString(36)}`,
@@ -185,8 +179,10 @@ async function runRefresh(notesRoot) {
       window,
       fetchedAt: new Date(),
       papers: fresh,
-      selection: config.selection,
-      filter: config.keywordFilter,
+      label,
+      match: config.match,
+      terms: config.terms,
+      categories: plan.categories,
       sort: config.sort,
       stats: {
         scanned: papers.length,
@@ -195,16 +191,13 @@ async function runRefresh(notesRoot) {
         alreadyExported: ranked.length - fresh.length,
         latestPublished,
         durationMs: Date.now() - startedAt,
-        query: plan.queries.map((item) => `# ${item.node.name}（${item.maxResults}）\n${item.query}`).join('\n\n'),
+        query: plan.queries.map((item) => `# ${item.category}\n${item.query}`).join('\n\n'),
         queryCount: plan.queries.length,
-        keywordFiltered: config.keywordFilter && resolved.nodes.some((node) => node.level !== 'discipline'),
-        droppedTerms: plan.droppedTerms,
-        broad: plan.broad,
-        facetCount: plan.facetCount,
-        termCount: plan.termCount,
+        categoryCount: plan.categories.length,
+        termCount: plan.terms.length,
+        label,
+        sortLabel: config.sort === 'newest' ? '最新' : config.sort === 'balanced' ? '相关度×新鲜度' : '相关度',
         failures,
-        selectionLabel: selectionLabel(config.selection),
-        sortLabel: sortLabel(config.sort),
       },
     };
     job = { state: 'done', phase: '完成', startedAt, finishedAt: Date.now(), error: null };
@@ -301,14 +294,13 @@ export function apply(ctx, config) {
             sendJson(res, 400, { ok: false, error: { message: '缺少 config' } });
             return;
           }
-          const current = loadConfig(notesRoot);
-          const saved = saveConfig(notesRoot, { ...current, ...body.config });
+          const saved = saveConfig(notesRoot, body.config);
           sendJson(res, 200, { ok: true, config: saved, tree: TREE });
           return;
         }
 
         if (method === 'GET' && route === '/health') {
-          sendJson(res, 200, { ok: true, notesRoot, today: dayKey(), facets: FACET_COUNT, job: jobView() });
+          sendJson(res, 200, { ok: true, notesRoot, today: dayKey(), job: jobView() });
           return;
         }
 

@@ -260,115 +260,58 @@ window.__ModuleLoader__.load({
     function Settings({ data, onClose, onSaved }) {
       const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(data.config)));
       const [baseline, setBaseline] = useState(() => JSON.stringify(data.config));
-      const [open, setOpen] = useState(() => new Set());
-      const [query, setQuery] = useState('');
+      const [openGroups, setOpenGroups] = useState(() => new Set(['cs']));
+      const [termQuery, setTermQuery] = useState('');
+      const [customTerm, setCustomTerm] = useState('');
       const [status, setStatus] = useState('');
       const [saving, setSaving] = useState(false);
-      const [editId, setEditId] = useState('');
-      const [kwText, setKwText] = useState({});
-
-      const tree = data.tree ?? [];
-      const q = query.trim().toLowerCase();
-
-      const nodeIndex = new Map();
-      for (const discipline of tree) {
-        const ids = discipline.facets
-          ? discipline.facets.map((facet) => facet.id)
-          : discipline.areas.flatMap((area) => area.facets.map((facet) => facet.id));
-        nodeIndex.set(discipline.id, { id: discipline.id, facetIds: ids });
-        for (const area of discipline.areas) {
-          nodeIndex.set(area.id, { id: area.id, facetIds: area.facets.map((facet) => facet.id) });
-        }
-      }
-
-      const chosenNodes = draft.selection.nodes;
-      const selectedFacetIds = new Set();
-      for (const id of chosenNodes) {
-        const node = nodeIndex.get(id);
-        if (node) for (const facetId of node.facetIds) selectedFacetIds.add(facetId);
-        else selectedFacetIds.add(id);
-      }
-
-      const nodeState = (id) => {
-        const node = nodeIndex.get(id);
-        if (!node) return { checked: false, partial: false, count: 0, total: 0 };
-        const count = node.facetIds.filter((facetId) => selectedFacetIds.has(facetId)).length;
-        const self = chosenNodes.includes(id);
-        const all = node.facetIds.length > 0 && count === node.facetIds.length;
-        return { checked: self || all, partial: !self && !all && count > 0, count, total: node.facetIds.length };
-      };
-
-      const facetMatches = (facet) =>
-        !q ||
-        facet.name.toLowerCase().includes(q) ||
-        String(facet.intro ?? '').toLowerCase().includes(q) ||
-        (facet.keywords ?? []).some((keyword) => keyword.toLowerCase().includes(q));
-      const areaMatches = (area) => !q || area.name.toLowerCase().includes(q) || area.facets.some(facetMatches);
-      const disciplineMatches = (discipline) =>
-        !q || discipline.name.toLowerCase().includes(q) || discipline.areas.some(areaMatches);
-
-      const emit = (nodes) => setDraft((current) => ({ ...current, selection: { ...current.selection, nodes } }));
-
-      const toggleNode = (id) => {
-        const node = nodeIndex.get(id);
-        const covered = new Set(node.facetIds);
-        const checked = nodeState(id).checked;
-        let nodes = chosenNodes.filter((item) => {
-          const other = nodeIndex.get(item);
-          if (!other) return !covered.has(item);
-          return !other.facetIds.some((facetId) => covered.has(facetId));
-        });
-        if (!checked) {
-          nodes = [...nodes, id];
-        } else {
-          for (const item of chosenNodes) {
-            if (item === id) continue;
-            const other = nodeIndex.get(item);
-            if (!other) continue;
-            if (!other.facetIds.some((facetId) => covered.has(facetId))) continue;
-            for (const facetId of other.facetIds) {
-              if (!covered.has(facetId)) nodes.push(facetId);
-            }
-          }
-        }
-        emit([...new Set(nodes)]);
-      };
-
-      const toggleFacet = (facetId) => {
-        const on = selectedFacetIds.has(facetId);
-        let nodes = [...chosenNodes];
-        const covering = nodes.find((id) => {
-          const node = nodeIndex.get(id);
-          return node && id !== facetId && node.facetIds.includes(facetId);
-        });
-        if (covering) {
-          const node = nodeIndex.get(covering);
-          nodes = nodes.filter((item) => item !== covering);
-          for (const other of node.facetIds) {
-            if (other === facetId) {
-              if (on === false) nodes.push(other);
-            } else {
-              nodes.push(other);
-            }
-          }
-          if (on) nodes = nodes.filter((item) => item !== facetId);
-        } else if (on) {
-          nodes = nodes.filter((item) => item !== facetId);
-        } else {
-          nodes = [...nodes, facetId];
-        }
-        emit([...new Set(nodes)]);
-      };
-
-      const toggleOpen = (id) =>
-        setOpen((current) => {
-          const next = new Set(current);
-          if (next.has(id)) next.delete(id);
-          else next.add(id);
-          return next;
-        });
 
       const dirty = JSON.stringify(draft) !== baseline;
+      const scope = new Set(draft.scope?.categories ?? []);
+      const terms = draft.terms ?? [];
+      const termSet = new Set(terms);
+
+      const allTerms = [];
+      const seenTerm = new Set();
+      for (const group of data.termGroups ?? []) {
+        for (const term of group.terms ?? []) {
+          const key = term.toLowerCase();
+          if (seenTerm.has(key)) continue;
+          seenTerm.add(key);
+          allTerms.push({ term, group: group.group, topic: group.name });
+        }
+      }
+      const q = termQuery.trim().toLowerCase();
+      const visibleTerms = q
+        ? allTerms.filter((item) => item.term.toLowerCase().includes(q) || item.group.toLowerCase().includes(q))
+        : allTerms;
+
+      const toggleCategory = (id) => {
+        setDraft((current) => {
+          const list = current.scope?.categories ?? [];
+          const next = list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
+          return { ...current, scope: { categories: next } };
+        });
+      };
+
+      const toggleTerm = (term) => {
+        setDraft((current) => {
+          const list = current.terms ?? [];
+          const next = list.includes(term) ? list.filter((item) => item !== term) : [...list, term];
+          return { ...current, terms: next };
+        });
+      };
+
+      const addCustom = () => {
+        const term = customTerm.trim();
+        if (!term) return;
+        setDraft((current) =>
+          (current.terms ?? []).includes(term)
+            ? current
+            : { ...current, terms: [...(current.terms ?? []), term] },
+        );
+        setCustomTerm('');
+      };
 
       const save = async () => {
         setSaving(true);
@@ -387,95 +330,13 @@ window.__ModuleLoader__.load({
         }
       };
 
-      const checkbox = (id) => {
-        const state = nodeState(id);
-        return h('input', {
-          type: 'checkbox',
-          checked: state.checked,
-          ref: (el) => {
-            if (el) el.indeterminate = state.partial;
-          },
-          onClick: (event) => event.stopPropagation(),
-          onChange: () => toggleNode(id),
+      const toggleOpen = (id) =>
+        setOpenGroups((current) => {
+          const next = new Set(current);
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          return next;
         });
-      };
-
-      const facetRows = (facets) =>
-        facets
-          .filter(facetMatches)
-          .map((facet) =>
-            h(
-              'label',
-              { key: facet.id, className: 'axd-facet' },
-              h('input', {
-                type: 'checkbox',
-                checked: selectedFacetIds.has(facet.id),
-                onChange: () => toggleFacet(facet.id),
-                style: { marginTop: 2 },
-              }),
-              h(
-                'span',
-                { className: 'axd-check-b' },
-                h('span', null, facet.name),
-                h('span', { className: 'axd-kw' }, facet.intro),
-                h(
-                  'span',
-                  { className: 'axd-kw' },
-                  `${Object.keys(facet.keywords ?? {}).slice(0, 6).join('、')} …`,
-                ),
-              ),
-            ),
-          );
-
-      const treeView = h(
-        'div',
-        { className: 'axd-tree' },
-        tree.filter(disciplineMatches).map((discipline) => {
-          const state = nodeState(discipline.id);
-          const dOpen = q ? true : open.has(discipline.id);
-          return h(
-            'div',
-            { key: discipline.id },
-            h(
-              'div',
-              { className: 'axd-row-d' },
-              checkbox(discipline.id),
-              h('span', { className: 'axd-caret', onClick: () => toggleOpen(discipline.id) }, dOpen ? '▾' : '▸'),
-              h('span', { className: 'axd-grow', onClick: () => toggleOpen(discipline.id) }, discipline.name),
-              h(
-                'span',
-                { className: 'axd-count', onClick: () => toggleOpen(discipline.id) },
-                `${state.total} 个方向 · 已选 ${state.count}`,
-              ),
-            ),
-            dOpen
-              ? discipline.facets
-                ? h('div', null, facetRows(discipline.facets))
-                : discipline.areas.filter(areaMatches).map((area) => {
-                    const areaState = nodeState(area.id);
-                    const aOpen = q ? true : open.has(area.id);
-                    return h(
-                      'div',
-                      { key: area.id },
-                      h(
-                        'div',
-                        { className: 'axd-row-a' },
-                        checkbox(area.id),
-                        h('span', { className: 'axd-caret', onClick: () => toggleOpen(area.id) }, aOpen ? '▾' : '▸'),
-                        h('span', { className: 'axd-grow', onClick: () => toggleOpen(area.id) }, area.name),
-                        h(
-                          'span',
-                          { className: 'axd-count', onClick: () => toggleOpen(area.id) },
-                          `${areaState.total} 个方向 · 已选 ${areaState.count}`,
-                        ),
-                      ),
-                      aOpen ? h('div', null, facetRows(area.facets)) : null,
-                    );
-                  })
-              : null,
-          );
-        }),
-      );
 
       return h(
         'div',
@@ -491,10 +352,167 @@ window.__ModuleLoader__.load({
               : '这一页的改动需要点最下面的「保存设置」才生效。',
           ),
         ),
-        h('div', { className: 'axd-label' }, '抓取与展示'),
+        h('div', { className: 'axd-label' }, `范围（arXiv 官方分类，已选 ${scope.size}）`),
         h(
           'div',
-          { className: 'axd-row', style: { marginBottom: 14, alignItems: 'flex-end' } },
+          { className: 'axd-tree' },
+          (data.tree ?? []).map((group) => {
+            const open = openGroups.has(group.id);
+            const count = group.categories.filter((category) => scope.has(category.id)).length;
+            return h(
+              'div',
+              { key: group.id },
+              h(
+                'div',
+                { className: 'axd-row-d' },
+                h('span', { className: 'axd-caret', onClick: () => toggleOpen(group.id) }, open ? '▾' : '▸'),
+                h('span', { className: 'axd-grow', onClick: () => toggleOpen(group.id) }, group.name),
+                h(
+                  'span',
+                  { className: 'axd-count', onClick: () => toggleOpen(group.id) },
+                  `${group.categories.length} 个分类 · 已选 ${count}`,
+                ),
+              ),
+              open
+                ? h(
+                    'div',
+                    { className: 'axd-group-body' },
+                    group.categories.map((category) =>
+                      h(
+                        'label',
+                        { key: category.id, className: 'axd-check' },
+                        h('input', {
+                          type: 'checkbox',
+                          checked: scope.has(category.id),
+                          onChange: () => toggleCategory(category.id),
+                          style: { marginTop: 2 },
+                        }),
+                        h(
+                          'span',
+                          { className: 'axd-check-b' },
+                          h('span', null, category.id),
+                          h('span', { className: 'axd-kw' }, category.name),
+                        ),
+                      ),
+                    ),
+                  )
+                : null,
+            );
+          }),
+        ),
+        h('div', { className: 'axd-label', style: { marginTop: 18 } }, `检索词（已选 ${terms.length}）`),
+        terms.length > 0
+          ? h(
+              'div',
+              { className: 'axd-row', style: { marginBottom: 8 } },
+              terms.map((term) =>
+                h(
+                  'span',
+                  { key: term, className: 'axd-tag', style: { cursor: 'pointer' } },
+                  term + ' ×',
+                  h('span', {
+                    onClick: () => toggleTerm(term),
+                    style: { display: 'none' },
+                  }),
+                ),
+              ),
+            )
+          : null,
+        terms.length > 0
+          ? h(
+              'div',
+              { className: 'axd-row', style: { marginBottom: 8 } },
+              terms.map((term) =>
+                h(
+                  'button',
+                  {
+                    key: term,
+                    className: 'axd-btn axd-btn-sm',
+                    type: 'button',
+                    onClick: () => toggleTerm(term),
+                  },
+                  `${term}  ×`,
+                ),
+              ),
+              h(
+                'button',
+                { className: 'axd-btn axd-btn-sm', type: 'button', onClick: () => setDraft((c) => ({ ...c, terms: [] })) },
+                '清空',
+              ),
+            )
+          : h('div', { className: 'axd-kw', style: { marginBottom: 8 } }, '没选词 = 只按范围浏览该分类当天的全部论文。'),
+        h(
+          'div',
+          { className: 'axd-row', style: { marginBottom: 8 } },
+          h(
+            'button',
+            {
+              className: 'axd-btn',
+              type: 'button',
+              'data-active': String(draft.match === 'or'),
+              onClick: () => setDraft((current) => ({ ...current, match: 'or' })),
+            },
+            '任一命中（或）',
+          ),
+          h(
+            'button',
+            {
+              className: 'axd-btn',
+              type: 'button',
+              'data-active': String(draft.match === 'and'),
+              onClick: () => setDraft((current) => ({ ...current, match: 'and' })),
+            },
+            '全部命中（且）',
+          ),
+        ),
+        h('input', {
+          className: 'axd-search',
+          placeholder: '在词表里搜，比如 hate speech、sarcasm、meme',
+          value: termQuery,
+          onChange: (event) => setTermQuery(event.target.value),
+        }),
+        h(
+          'div',
+          { style: { maxHeight: 260, overflow: 'auto', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 8, padding: 8 } },
+          visibleTerms.slice(0, 400).map((item) =>
+            h(
+              'label',
+              { key: item.term, className: 'axd-check' },
+              h('input', {
+                type: 'checkbox',
+                checked: termSet.has(item.term),
+                onChange: () => toggleTerm(item.term),
+                style: { marginTop: 2 },
+              }),
+              h(
+                'span',
+                { className: 'axd-check-b' },
+                h('span', null, item.term),
+                h('span', { className: 'axd-kw' }, `${item.group} · ${item.topic}`),
+              ),
+            ),
+          ),
+          visibleTerms.length === 0 ? h('div', { className: 'axd-kw' }, '没有匹配的词') : null,
+        ),
+        h(
+          'div',
+          { className: 'axd-row', style: { marginTop: 8 } },
+          h('input', {
+            className: 'axd-input',
+            style: { width: 240 },
+            placeholder: '不在词表里？自己加一个词',
+            value: customTerm,
+            onChange: (event) => setCustomTerm(event.target.value),
+            onKeyDown: (event) => {
+              if (event.key === 'Enter') addCustom();
+            },
+          }),
+          h('button', { className: 'axd-btn', type: 'button', onClick: addCustom }, '加入检索词'),
+        ),
+        h('div', { className: 'axd-label', style: { marginTop: 18 } }, '抓取与数量'),
+        h(
+          'div',
+          { className: 'axd-row' },
           h(
             'div',
             null,
@@ -512,146 +530,6 @@ window.__ModuleLoader__.load({
               ),
             ),
           ),
-        ),
-        h('div', { className: 'axd-label', style: { marginTop: 6 } }, '选择范围'),
-        h(
-          'div',
-          { className: 'axd-field' },
-          h(
-            'div',
-            { className: 'axd-row' },
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'axd-btn',
-                'data-active': String(draft.selection.mode === 'and'),
-                onClick: () =>
-                  setDraft((current) => ({ ...current, selection: { ...current.selection, mode: 'and' } })),
-              },
-              '都要满足（交集）',
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'axd-btn',
-                'data-active': String(draft.selection.mode === 'or'),
-                onClick: () =>
-                  setDraft((current) => ({ ...current, selection: { ...current.selection, mode: 'or' } })),
-              },
-              '任一即可（并集）',
-            ),
-          ),
-        ),
-        h('input', {
-          className: 'axd-search',
-          placeholder: '搜方向或关键词，比如 多模态、EEG、对抗、持续学习',
-          value: query,
-          onChange: (event) => setQuery(event.target.value),
-        }),
-        treeView,
-        (() => {
-          const candidates = [];
-          for (const discipline of tree) {
-            const list = discipline.facets
-              ? discipline.facets
-              : discipline.areas.flatMap((area) => area.facets);
-            for (const facet of list) if (selectedFacetIds.has(facet.id)) candidates.push(facet);
-          }
-          if (candidates.length === 0) {
-            return h(
-              'div',
-              { className: 'axd-kw', style: { marginTop: 16 } },
-              '关键词：先在上面勾选至少一个三级方向，才能改它的检索词。',
-            );
-          }
-          const currentId = candidates.some((facet) => facet.id === editId) ? editId : candidates[0].id;
-          const current = candidates.find((facet) => facet.id === currentId);
-          const override = draft.keywordOverrides?.[currentId];
-          const source = override && Object.keys(override).length > 0 ? override : current.keywords ?? {};
-          const value =
-            kwText[currentId] ??
-            Object.entries(source)
-              .map(([term, weight]) => `${term}:${weight}`)
-              .join('\n');
-          return h(
-            'div',
-            { style: { marginTop: 16 } },
-            h('div', { className: 'axd-label' }, '关键词（可覆盖，每行 "词:权重"）'),
-            h(
-              'div',
-              { className: 'axd-row', style: { marginBottom: 6 } },
-              h(
-                'select',
-                {
-                  className: 'axd-select',
-                  value: currentId,
-                  onChange: (event) => setEditId(event.target.value),
-                },
-                candidates.map((facet) =>
-                  h(
-                    'option',
-                    { key: facet.id, value: facet.id },
-                    facet.name + (draft.keywordOverrides?.[facet.id] ? '（已自定义）' : ''),
-                  ),
-                ),
-              ),
-              h(
-                'button',
-                {
-                  className: 'axd-btn axd-btn-sm',
-                  type: 'button',
-                  disabled: !draft.keywordOverrides?.[currentId],
-                  onClick: () => {
-                    setDraft((now) => {
-                      const next = { ...(now.keywordOverrides ?? {}) };
-                      delete next[currentId];
-                      return { ...now, keywordOverrides: next };
-                    });
-                    setKwText((now) => {
-                      const next = { ...now };
-                      delete next[currentId];
-                      return next;
-                    });
-                  },
-                },
-                '恢复默认',
-              ),
-            ),
-            h('textarea', {
-              className: 'axd-textarea',
-              value,
-              onChange: (event) => {
-                const text = event.target.value;
-                setKwText((now) => ({ ...now, [currentId]: text }));
-                const parsed = {};
-                for (const line of text.split(/\r?\n/)) {
-                  const t = line.trim();
-                  if (!t) continue;
-                  const m = t.match(/^(.*?)\s*[:：]\s*(\d+(?:\.\d+)?)$/);
-                  if (m) parsed[m[1].trim()] = Number(m[2]);
-                  else parsed[t] = 1;
-                }
-                setDraft((now) => {
-                  const next = { ...(now.keywordOverrides ?? {}) };
-                  if (Object.keys(parsed).length === 0) delete next[currentId];
-                  else next[currentId] = parsed;
-                  return { ...now, keywordOverrides: next };
-                });
-              },
-            }),
-            h(
-              'div',
-              { className: 'axd-kw', style: { marginTop: 4 } },
-              '改完保存后，这个方向就用你写的词检索，不再用内置词。',
-            ),
-          );
-        })(),
-        h('div', { className: 'axd-label', style: { marginTop: 16 } }, '数量'),
-        h(
-          'div',
-          { className: 'axd-row' },
           h(
             'div',
             null,
@@ -663,19 +541,6 @@ window.__ModuleLoader__.load({
               value: draft.maxItems,
               onChange: (event) =>
                 setDraft((current) => ({ ...current, maxItems: Math.max(0, Number(event.target.value) || 0) })),
-            }),
-          ),
-          h(
-            'div',
-            null,
-            h('label', { className: 'axd-label' }, '最低得分（0 = 不限）'),
-            h('input', {
-              className: 'axd-input',
-              type: 'number',
-              min: 0,
-              value: draft.minScore,
-              onChange: (event) =>
-                setDraft((current) => ({ ...current, minScore: Math.max(0, Number(event.target.value) || 0) })),
             }),
           ),
           h(
@@ -713,7 +578,7 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-kw', style: { marginTop: 8 } },
-          '规则：一级 = 浏览该学科当天全部论文；二级和三级 = 在它自己的分类范围内按关键词检索（二级用其下所有方向的词）。多个选择之间用交集/并集组合，各自查询后合并。',
+          '检索式就是你选的东西本身：范围 → cat:xxx，词 → all:"词"。不选词就是浏览该分类。',
         ),
         status ? h('div', { className: 'axd-sub', style: { marginTop: 10 } }, status) : null,
         h(
@@ -731,20 +596,7 @@ window.__ModuleLoader__.load({
     function QueryInfo({ data, staged }) {
       const [open, setOpen] = useState(false);
       if (!staged) return null;
-      const chosen = staged.selection?.nodes ?? [];
-      const index = new Map();
-      const putFacet = (facet) => index.set(facet.id, { name: facet.name, level: '三级', kind: 'keyword' });
-      for (const discipline of data?.tree ?? []) {
-        index.set(discipline.id, { name: discipline.name, level: '一级', kind: 'category' });
-        if (discipline.facets) for (const facet of discipline.facets) putFacet(facet);
-        for (const area of discipline.areas) {
-          index.set(area.id, { name: area.name, level: '二级', kind: 'category' });
-          for (const facet of area.facets) putFacet(facet);
-        }
-      }
-      const items = chosen.map((id) => index.get(id) ?? { name: id, level: '?', kind: 'category' });
-      const mode = staged.selection?.mode === 'or' ? '任一即可（并集）' : '都要满足（交集）';
-
+      const stats = staged.stats ?? {};
       return h(
         'details',
         { className: 'axd-query', open },
@@ -756,20 +608,16 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-query-body' },
-          h('div', null, `组合方式：${mode}`),
-          ...items.map((item, i) =>
-            h(
-              'div',
-              { key: `${item.name}-${i}` },
-              `${i + 1}. ${item.name}（${item.level}）—— ${item.kind === 'keyword' ? '要求关键词命中' : '要求 arXiv 分类属于它'}`,
-            ),
-          ),
+          h('div', null, `范围：${(staged.categories ?? []).join(', ') || '—'}`),
           h(
             'div',
             null,
-            `请求数：${staged.stats?.queryCount ?? 0}｜关键词数：${staged.stats?.termCount ?? 0}｜本次抓取 ${staged.stats?.scanned ?? 0} 篇`,
+            (staged.terms ?? []).length > 0
+              ? `检索词（${stats.match === 'and' ? '全部命中' : '任一命中'}）：${(staged.terms ?? []).join('、')}`
+              : '检索词：无（浏览范围内全部论文）',
           ),
-          h('div', { className: 'axd-query-code' }, staged.stats?.query ?? ''),
+          h('div', null, `请求数：${stats.queryCount ?? 0}｜抓取 ${stats.scanned ?? 0} 篇`),
+          h('div', { className: 'axd-query-code' }, stats.query ?? ''),
         ),
       );
     }
@@ -962,7 +810,7 @@ window.__ModuleLoader__.load({
           ? h(
               'span',
               null,
-              `${stats.selectionLabel}（${staged?.selection?.mode === 'or' ? '任一' : '都要'}）｜抓取 ${stats.scanned} 篇 → 展示 ${stats.kept} 篇` +
+              `${stats.label}｜扫描 ${stats.scanned} 篇 → 展示 ${stats.kept} 篇` +
                 (stats.alreadyExported ? `（另有 ${stats.alreadyExported} 篇之前导出过，跳过）` : '') +
                 `｜${stats.sortLabel}｜用时 ${(stats.durationMs / 1000).toFixed(1)}s`,
             )
