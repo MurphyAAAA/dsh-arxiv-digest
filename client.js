@@ -425,7 +425,7 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-field' },
-          h('div', { className: 'axd-label' }, '勾了多个方向时怎么算（只在全部选择都是「方向」时生效）'),
+          h('div', { className: 'axd-label' }, '勾了多个时怎么组合'),
           h(
             'div',
             { className: 'axd-row' },
@@ -540,6 +540,24 @@ window.__ModuleLoader__.load({
           h(
             'div',
             null,
+            h('label', { className: 'axd-label' }, '每次抓取上限（篇）'),
+            h('input', {
+              className: 'axd-input',
+              type: 'number',
+              min: 50,
+              max: 2000,
+              step: 50,
+              value: draft.scanPerRequest,
+              onChange: (event) =>
+                setDraft((current) => ({
+                  ...current,
+                  scanPerRequest: Math.max(50, Math.min(2000, Number(event.target.value) || 400)),
+                })),
+            }),
+          ),
+          h(
+            'div',
+            null,
             h('label', { className: 'axd-label' }, '去重回看（天，0 = 不去重）'),
             h('input', {
               className: 'axd-input',
@@ -554,12 +572,12 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-kw', style: { marginTop: 6 } },
-          '规则：每个选择都是一个判定——方向 = 关键词命中，学科/领域 = 论文分类属于它；再用上面的「都要满足 / 任一即可」组合。只看数学 = 浏览；「数学 + 持续学习」选交集，就是数学里讲持续学习的论文。每个选择各自查询后合并。',
+          '规则：勾到二级 = 这个二级下的全部论文；勾到三级 = 只留这个三级相关的（按关键词判定）；一级同理，范围更大。多个选择之间用上面的「都要满足 / 任一即可」组合；每个选择各自查询后合并。',
         ),
         h(
           'div',
           { className: 'axd-kw', style: { marginTop: 4 } },
-          '最低得分 = 关键词命中分数（标题 ×2、摘要 ×1）；浏览模式不筛关键词，这个值不生效。',
+          '最低得分 = 关键词命中分数（标题 ×2、摘要 ×1），只在勾到三级时生效。',
         ),
         status ? h('div', { className: 'axd-sub', style: { marginTop: 10 } }, status) : null,
         h(
@@ -585,14 +603,19 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false);
       if (!staged) return null;
       const chosen = staged.selection?.nodes ?? [];
-      const names = [];
+      const index = new Map();
+      const putFacet = (facet) => index.set(facet.id, { name: facet.name, level: '三级', kind: 'keyword' });
       for (const discipline of data?.tree ?? []) {
-        if (chosen.includes(discipline.id)) names.push(discipline.name);
+        index.set(discipline.id, { name: discipline.name, level: '一级', kind: 'category' });
+        if (discipline.facets) for (const facet of discipline.facets) putFacet(facet);
         for (const area of discipline.areas) {
-          if (chosen.includes(area.id)) names.push(area.name);
-          for (const facet of area.facets) if (chosen.includes(facet.id)) names.push(facet.name);
+          index.set(area.id, { name: area.name, level: '二级', kind: 'category' });
+          for (const facet of area.facets) putFacet(facet);
         }
       }
+      const items = chosen.map((id) => index.get(id) ?? { name: id, level: '?', kind: 'category' });
+      const mode = staged.selection?.mode === 'or' ? '任一即可（并集）' : '都要满足（交集）';
+
       return h(
         'details',
         { className: 'axd-query', open },
@@ -604,17 +627,18 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-query-body' },
-          h('div', null, `选择：${names.join('、') || '—'}`),
-          h(
-            'div',
-            null,
-            `检索方式：${staged.stats?.keywordFiltered ? '分类 + 关键词' : '只按分类（选了上层分类时不筛关键词）'}｜每个选择单独查询后合并`,
+          h('div', null, `组合方式：${mode}`),
+          ...items.map((item, i) =>
+            h(
+              'div',
+              { key: `${item.name}-${i}` },
+              `${i + 1}. ${item.name}（${item.level}）—— ${item.kind === 'keyword' ? '要求关键词命中' : '要求 arXiv 分类属于它'}`,
+            ),
           ),
-          h('div', null, `方向之间：${staged.selection?.mode === 'or' ? '任一即可' : '都要满足'}`),
           h(
             'div',
             null,
-            `请求数：${staged.stats?.queryCount ?? 0}｜方向数：${staged.stats?.facetCount ?? 0}｜关键词数：${staged.stats?.termCount ?? 0}`,
+            `请求数：${staged.stats?.queryCount ?? 0}｜关键词数：${staged.stats?.termCount ?? 0}｜本次抓取 ${staged.stats?.scanned ?? 0} 篇`,
           ),
           h('div', { className: 'axd-query-code' }, staged.stats?.query ?? ''),
         ),
@@ -690,7 +714,6 @@ window.__ModuleLoader__.load({
         }
       }, []);
 
-      const filterOn = data?.config?.keywordFilter !== false;
       const facetIds = new Set();
       for (const discipline of data?.tree ?? []) {
         if (discipline.facets) for (const facet of discipline.facets) facetIds.add(facet.id);
@@ -726,19 +749,6 @@ window.__ModuleLoader__.load({
             disabled: !data,
           },
           SORT_OPTIONS.map((option) => h('option', { key: option.value, value: option.value }, option.label)),
-        ),
-        h(
-          'button',
-          {
-            className: 'axd-btn',
-            type: 'button',
-            'data-active': String(filterOn),
-            title: filterOn
-              ? '方向节点按关键词判定；学科/领域节点按分类判定'
-              : '所有节点都按分类判定（不看关键词）',
-            onClick: () => patchConfig({ keywordFilter: !filterOn }),
-          },
-          filterOn ? '方向按关键词' : '全部按分类',
         ),
         h('div', { className: 'axd-spacer' }),
         h(
