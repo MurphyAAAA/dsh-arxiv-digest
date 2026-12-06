@@ -1,19 +1,19 @@
 /**
- * Host 半：arXiv 抓取、筛选（暂存在内存），导出时才写笔记目录。
- * 安装型插件的浏览器半只能走 HTTP 与 Host 通信（host.call 仅动态插件可用）。
+ * Host 半：按方向选择抓取 arXiv，结果暂存在内存，导出时才写笔记目录。
  */
 import os from 'node:os';
 import path from 'node:path';
-import { dayKey, fetchTopic, resolveWindow, sleep } from './lib/arxiv.js';
-import { TOPIC_DOMAINS } from './lib/topics.js';
-import { COMBO_PRESETS } from './lib/combos.js';
+import { dayKey, fetchSearch, resolveWindow } from './lib/arxiv.js';
+import { CATALOG, FACET_COUNT } from './lib/catalog.js';
+import { buildQuery, rankPapers, selectedFacets } from './lib/query.js';
 import {
   exportedIds,
   exportedSummary,
-  groupPapers,
   listDays,
   loadConfig,
   saveConfig,
+  selectionLabel,
+  sortLabel,
   writeExport,
 } from './lib/store.js';
 
@@ -22,7 +22,6 @@ export const inject = ['webServer'];
 const API_PREFIX = '/arxiv-digest/api';
 const DEFAULT_NOTES_ROOT = path.join(os.homedir(), 'arXiv日报');
 
-/** 最近一次抓取结果，只存在内存里；DSH 重启即丢。 */
 let staged = null;
 let running = false;
 
@@ -71,8 +70,8 @@ function statePayload(notesRoot) {
   return {
     ok: true,
     notesRoot,
-    domains: TOPIC_DOMAINS,
-    combos: COMBO_PRESETS,
+    catalog: CATALOG,
+    facetCount: FACET_COUNT,
     config,
     day: today,
     days: listDays(notesRoot).slice(0, 30),
@@ -91,61 +90,45 @@ async function runRefresh(notesRoot) {
     const day = dayKey(now);
     const window = resolveWindow(config.window, now);
 
-    const fetched = new Map();
-    const failed = [];
-    let latestPublished = null;
-    for (const topic of config.topics) {
-      try {
-        const papers = await fetchTopic(topic, {
-          maxResults: Math.max(config.scanPerTopic, config.maxPerTopic * 4),
-          start: window.start,
-          end: window.end,
-        });
-        fetched.set(topic.id, papers);
-        for (const paper of papers) {
-          if (!latestPublished || new Date(paper.published) > new Date(latestPublished)) {
-            latestPublished = paper.published;
-          }
-        }
-      } catch (error) {
-        fetched.set(topic.id, []);
-        failed.push({
-          topicId: topic.id,
-          topicName: topic.name,
-          message: String(error?.message ?? error),
-        });
-      }
-      await sleep(3000);
-    }
+    const facets = selectedFacets(config.selection);
+    if (facets.length === 0) throw new Error('先在「方向设置」里选至少一个方向');
 
-    const seen = exportedIds(notesRoot, config.dedupeDays, { skipDay: day });
-    const { groups, stats } = groupPapers(config, fetched, { start: window.start });
-    let duplicate = 0;
-    const kept = groups.map((group) => ({
-      ...group,
-      papers: group.papers.filter((paper) => {
-        if (seen.has(paper.id)) {
-          duplicate += 1;
-          return false;
-        }
-        return true;
-      }),
-    }));
-    const keptCount = kept.reduce((sum, group) => sum + group.papers.length, 0);
+    const built = buildQuery(config.selection, window);
+    if (!built) throw new Error('所选方向还没有关键词，先补关键词');
+
+    const papers = await fetchSearch(built.query, { maxResults: config.scanPerRequest });
+    const ranked = rankPapers(papers, config.selection, {
+      minScore: config.minScore,
+      sort: config.sort,
+      maxItems: config.maxItems,
+      now,
+    });
+
+    const seen = exportedIds(notesRoot, config.dedupeDays);
+    const fresh = ranked.filter((paper) => !seen.has(paper.id));
+    const latestPublished = papers.reduce(
+      (latest, paper) => (!latest || new Date(paper.published) > new Date(latest) ? paper.published : latest),
+      null,
+    );
 
     staged = {
       id: `${Date.now().toString(36)}`,
       day,
       window,
       fetchedAt: new Date(),
-      groups: kept,
+      papers: fresh,
+      selection: config.selection,
+      sort: config.sort,
       stats: {
-        ...stats,
-        kept: keptCount,
-        alreadyExported: duplicate,
+        scanned: papers.length,
+        kept: fresh.length,
+        ranked: ranked.length,
+        alreadyExported: ranked.length - fresh.length,
         latestPublished,
         durationMs: Date.now() - startedAt,
-        failed,
+        query: built.query,
+        selectionLabel: selectionLabel(config.selection),
+        sortLabel: sortLabel(config.sort),
       },
     };
     return staged;
@@ -213,12 +196,12 @@ export function apply(ctx, config) {
           }
           const current = loadConfig(notesRoot);
           const saved = saveConfig(notesRoot, { ...current, ...body.config });
-          sendJson(res, 200, { ok: true, config: saved, domains: TOPIC_DOMAINS, combos: COMBO_PRESETS });
+          sendJson(res, 200, { ok: true, config: saved, catalog: CATALOG });
           return;
         }
 
         if (method === 'GET' && route === '/health') {
-          sendJson(res, 200, { ok: true, notesRoot, today: dayKey(), staged: Boolean(staged) });
+          sendJson(res, 200, { ok: true, notesRoot, today: dayKey(), staged: Boolean(staged), facets: FACET_COUNT });
           return;
         }
 

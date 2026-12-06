@@ -1,6 +1,6 @@
 /**
  * Client 半：左栏 arXiv 图标 + 主面板页面。
- * 抓取 = 拉数据并暂存在 Host 内存；导出 = 写进笔记目录。
+ * 抓取 = 按所选方向拉取并暂存；导出 = 写进笔记目录。
  */
 window.__ModuleLoader__.load({
   id: 'dsh-arxiv-digest',
@@ -16,6 +16,11 @@ window.__ModuleLoader__.load({
       { value: 'last24h', label: '最近 24 小时' },
       { value: 'h48', label: '最近 48 小时' },
       { value: 'd7', label: '最近 7 天' },
+    ];
+    const SORT_OPTIONS = [
+      { value: 'relevance', label: '按相关度' },
+      { value: 'newest', label: '按时间最新' },
+      { value: 'balanced', label: '相关度 × 新鲜度' },
     ];
 
     function windowValue(config) {
@@ -83,6 +88,8 @@ window.__ModuleLoader__.load({
       .axd-btn:disabled { opacity: .5; cursor: default; }
       .axd-btn-primary { background: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary);
         color: #fff; }
+      .axd-btn[data-active='true'] { background: var(--dsw-alias-bg-layer-2);
+        border-color: var(--dsw-alias-border-l2); }
       .axd-select { border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1);
         color: var(--dsw-alias-label-primary); border-radius: 8px; padding: 6px 8px; font-size: 13px; }
       .axd-meta { padding: 10px 24px 0; color: var(--dsw-alias-label-secondary); font-size: 12px;
@@ -92,12 +99,7 @@ window.__ModuleLoader__.load({
         border: 1px solid var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-label-primary);
         background: var(--dsw-alias-bg-layer-1); }
       .axd-banner-ok { border-color: var(--dsw-alias-state-success-primary); }
-      .axd-chips { display: flex; gap: 8px; padding: 12px 24px; flex-wrap: wrap; }
-      .axd-chip { border: 1px solid var(--dsw-alias-border-l1); background: transparent; border-radius: 999px;
-        padding: 4px 12px; font-size: 12px; color: var(--dsw-alias-label-secondary); cursor: pointer; }
-      .axd-chip[data-active='true'] { background: var(--dsw-alias-bg-layer-2);
-        color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l2); }
-      .axd-scroll { flex: 1 1 auto; overflow: auto; padding: 0 24px 32px; min-height: 0; }
+      .axd-scroll { flex: 1 1 auto; overflow: auto; padding: 12px 24px 32px; min-height: 0; }
       .axd-card { border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; padding: 14px 16px;
         margin-bottom: 12px; background: var(--dsw-alias-bg-layer-1); }
       .axd-card h3 { margin: 0 0 6px; font-size: 14px; line-height: 1.45; font-weight: 600; }
@@ -116,29 +118,24 @@ window.__ModuleLoader__.load({
       .axd-tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px;
         background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); margin-right: 6px; }
       .axd-settings { flex: 1 1 auto; overflow: auto; padding: 16px 24px 32px; min-height: 0; }
-      .axd-grid { display: grid; grid-template-columns: minmax(200px, 260px) 1fr; gap: 18px; align-items: start; }
-      .axd-list { border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; overflow: hidden; }
-      .axd-list-item { padding: 8px 12px; font-size: 13px; cursor: pointer; display: flex; gap: 8px;
-        justify-content: space-between; border-bottom: 1px solid var(--dsw-alias-border-l1); }
-      .axd-list-item:last-child { border-bottom: none; }
-      .axd-list-item[data-active='true'] { background: var(--dsw-alias-bg-layer-2); }
-      .axd-field { margin-bottom: 14px; }
-      .axd-label { display: block; font-size: 12px; color: var(--dsw-alias-label-secondary); margin-bottom: 5px; }
-      .axd-input, .axd-textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--dsw-alias-border-l2);
-        background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); border-radius: 8px;
-        padding: 7px 10px; font-size: 13px; font-family: inherit; }
-      .axd-textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
       .axd-group { border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; margin-bottom: 8px; }
-      .axd-group-head { padding: 8px 12px; font-size: 13px; cursor: pointer; display: flex; gap: 8px;
-        justify-content: space-between; background: var(--dsw-alias-bg-layer-1); border-radius: 8px; }
-      .axd-group-body { padding: 6px 12px 12px; }
-      .axd-check { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; padding: 5px 0; cursor: pointer; }
+      .axd-group-head { padding: 9px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
+        display: flex; gap: 8px; justify-content: space-between; background: var(--dsw-alias-bg-layer-1);
+        border-radius: 8px; }
+      .axd-area { margin: 10px 0 4px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+      .axd-group-body { padding: 4px 12px 12px; }
+      .axd-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 4px 0; cursor: pointer; }
       .axd-check input { margin-top: 2px; }
-      .axd-check-b { display: flex; flex-direction: column; gap: 2px; }
+      .axd-check-b { display: flex; flex-direction: column; gap: 1px; }
       .axd-intro { color: var(--dsw-alias-label-secondary); font-size: 11px; }
-      .axd-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+      .axd-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+      .axd-field { margin: 14px 0; }
+      .axd-label { display: block; font-size: 12px; color: var(--dsw-alias-label-secondary); margin-bottom: 5px; }
+      .axd-input { width: 100px; box-sizing: border-box; border: 1px solid var(--dsw-alias-border-l2);
+        background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); border-radius: 8px;
+        padding: 6px 9px; font-size: 13px; }
       .axd-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
-      .axd-sec { margin-bottom: 18px; }
+      .axd-selected { margin: 0 0 14px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
     `;
 
     function Icon({ size = 20, active = false }) {
@@ -182,6 +179,7 @@ window.__ModuleLoader__.load({
         paper.authors.length > 4
           ? `${paper.authors.slice(0, 4).join('、')} 等 ${paper.authors.length} 人`
           : paper.authors.join('、');
+      const facets = (paper.facets ?? []).map((facet) => `${facet.name} ${facet.score}`).join(' · ');
       return h(
         'article',
         { className: 'axd-card' },
@@ -193,7 +191,7 @@ window.__ModuleLoader__.load({
           `得分 ${paper.score} · ${paper.published.slice(0, 10)}`,
           authors ? ` · ${authors}` : '',
         ),
-        h('div', { className: 'axd-line' }, `为什么选它：命中 ${paper.hits.slice(0, 8).join('、') || '—'}`),
+        facets ? h('div', { className: 'axd-line' }, `命中方向：${facets}`) : null,
         h('p', { className: 'axd-usum' }, summary),
         long
           ? h(
@@ -212,115 +210,35 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function parseKeywords(text) {
-      const keywords = {};
-      for (const line of String(text ?? '').split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        const match = trimmed.match(/^(.*?)\s*[:：]\s*(\d+(?:\.\d+)?)$/);
-        if (match) keywords[match[1].trim()] = Number(match[2]);
-        else keywords[trimmed] = 1;
-      }
-      return keywords;
-    }
-
-    function keywordsText(keywords) {
-      return Object.entries(keywords)
-        .map(([key, value]) => `${key}:${value}`)
-        .join('\n');
-    }
-
     function Settings({ data, onClose, onSaved }) {
       const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(data.config)));
-      const [activeId, setActiveId] = useState(draft.topics[0]?.id ?? '');
-      const [openDomains, setOpenDomains] = useState(() => new Set([data.domains?.[0]?.id].filter(Boolean)));
-      const [keywordText, setKeywordText] = useState({});
-      const [comboA, setComboA] = useState('ml.continual');
-      const [comboB, setComboB] = useState('sec.malware');
+      const [openDisciplines, setOpenDisciplines] = useState(() => new Set([data.catalog?.[0]?.id].filter(Boolean)));
       const [status, setStatus] = useState('');
       const [saving, setSaving] = useState(false);
 
-      const activeTopic = draft.topics.find((topic) => topic.id === activeId) ?? draft.topics[0];
-      const selectedIds = new Set(draft.topics.map((topic) => topic.id));
-
-      const allCatalog = [];
-      for (const domain of data.domains ?? []) {
-        for (const topic of domain.topics) allCatalog.push({ domain, topic });
+      const selected = new Set(draft.selection.facets);
+      const names = [];
+      for (const discipline of data.catalog ?? []) {
+        for (const area of discipline.areas) {
+          for (const facet of area.facets) {
+            if (selected.has(facet.id)) names.push(facet.name);
+          }
+        }
       }
 
-      const toggleCatalog = (topic) => {
+      const toggleFacet = (id) => {
         setDraft((current) => {
-          const has = current.topics.some((item) => item.id === topic.id);
-          if (has) {
-            return { ...current, topics: current.topics.filter((item) => item.id !== topic.id) };
-          }
+          const has = current.selection.facets.includes(id);
           return {
             ...current,
-            topics: [
-              ...current.topics,
-              {
-                id: topic.id,
-                name: topic.name,
-                groups: [{ name: topic.name, keywords: { ...topic.keywords } }],
-                categories: [...topic.categories],
-              },
-            ],
+            selection: {
+              ...current.selection,
+              facets: has
+                ? current.selection.facets.filter((item) => item !== id)
+                : [...current.selection.facets, id],
+            },
           };
         });
-        setActiveId(topic.id);
-      };
-
-      const addCombo = () => {
-        const a = allCatalog.find((item) => item.topic.id === comboA)?.topic;
-        const b = allCatalog.find((item) => item.topic.id === comboB)?.topic;
-        if (!a || !b || a.id === b.id) {
-          setStatus('组合要选两个不同的方向');
-          return;
-        }
-        const id = `${a.id}__${b.id}`;
-        if (selectedIds.has(id)) {
-          setStatus('这个组合已经在列表里了');
-          return;
-        }
-        setDraft((current) => ({
-          ...current,
-          topics: [
-            ...current.topics,
-            {
-              id,
-              name: `${a.name} × ${b.name}`,
-              groups: [
-                { name: a.name, keywords: { ...a.keywords } },
-                { name: b.name, keywords: { ...b.keywords } },
-              ],
-              categories: [...new Set([...a.categories, ...b.categories])],
-            },
-          ],
-        }));
-        setActiveId(id);
-        setStatus('');
-      };
-
-      const removeTopic = (id) => {
-        setDraft((current) => ({ ...current, topics: current.topics.filter((topic) => topic.id !== id) }));
-        if (id === activeId) setActiveId(draft.topics.find((topic) => topic.id !== id)?.id ?? '');
-      };
-
-      const updateGroupKeywords = (topicId, index, text) => {
-        setKeywordText((current) => ({ ...current, [`${topicId}::${index}`]: text }));
-        setDraft((current) => ({
-          ...current,
-          topics: current.topics.map((topic) =>
-            topic.id !== topicId
-              ? topic
-              : {
-                  ...topic,
-                  groups: topic.groups.map((group, groupIndex) =>
-                    groupIndex === index ? { ...group, keywords: parseKeywords(text) } : group,
-                  ),
-                },
-          ),
-        }));
       };
 
       const save = async () => {
@@ -342,179 +260,139 @@ window.__ModuleLoader__.load({
         { className: 'axd-settings' },
         h(
           'div',
-          { className: 'axd-sub', style: { marginBottom: 12 } },
-          '方向 = 一组关键词。勾两个方向做一个组合，就是「A 且 B」的交集检索。改动要点最下面的「保存配置」。',
+          { className: 'axd-selected' },
+          `已选 ${names.length} 个方向：${names.join('、') || '（空）'}`,
         ),
         h(
           'div',
-          { className: 'axd-grid' },
+          { className: 'axd-field' },
+          h('div', { className: 'axd-label' }, '多个方向之间怎么算'),
           h(
             'div',
-            null,
-            h('div', { className: 'axd-label' }, `已选方向（${draft.topics.length}）`),
+            { className: 'axd-row' },
             h(
-              'div',
-              { className: 'axd-list' },
-              draft.topics.length === 0
-                ? h('div', { className: 'axd-list-item' }, '还没选')
-                : draft.topics.map((topic) =>
-                    h(
-                      'div',
-                      {
-                        key: topic.id,
-                        className: 'axd-list-item',
-                        'data-active': String(topic.id === activeTopic?.id),
-                        onClick: () => setActiveId(topic.id),
-                      },
-                      h('span', null, topic.name),
-                      h(
-                        'button',
-                        {
-                          className: 'axd-more',
-                          type: 'button',
-                          onClick: (event) => {
-                            event.stopPropagation();
-                            removeTopic(topic.id);
-                          },
-                        },
-                        '删除',
-                      ),
-                    ),
-                  ),
+              'button',
+              {
+                type: 'button',
+                className: 'axd-btn',
+                'data-active': String(draft.selection.mode === 'and'),
+                onClick: () =>
+                  setDraft((current) => ({ ...current, selection: { ...current.selection, mode: 'and' } })),
+              },
+              '都要满足（交集，更精准）',
             ),
             h(
-              'div',
-              { className: 'axd-row', style: { marginTop: 12 } },
-              h(
-                'div',
-                { className: 'axd-field', style: { flex: '1 1 80px' } },
-                h('label', { className: 'axd-label' }, '最低得分'),
-                h('input', {
-                  className: 'axd-input',
-                  type: 'number',
-                  value: draft.minScore,
-                  onChange: (event) =>
-                    setDraft((current) => ({ ...current, minScore: Number(event.target.value) || 0 })),
-                }),
-              ),
-              h(
-                'div',
-                { className: 'axd-field', style: { flex: '1 1 80px' } },
-                h('label', { className: 'axd-label' }, '每方向上限'),
-                h('input', {
-                  className: 'axd-input',
-                  type: 'number',
-                  value: draft.maxPerTopic,
-                  onChange: (event) =>
-                    setDraft((current) => ({ ...current, maxPerTopic: Number(event.target.value) || 20 })),
-                }),
-              ),
+              'button',
+              {
+                type: 'button',
+                className: 'axd-btn',
+                'data-active': String(draft.selection.mode === 'or'),
+                onClick: () =>
+                  setDraft((current) => ({ ...current, selection: { ...current.selection, mode: 'or' } })),
+              },
+              '任一即可（并集，更宽）',
             ),
           ),
+        ),
+        (data.catalog ?? []).map((discipline) =>
           h(
             'div',
-            null,
+            { key: discipline.id, className: 'axd-group' },
             h(
               'div',
-              { className: 'axd-sec' },
-              h('div', { className: 'axd-label' }, '组合方向（两步：A、B 各取一个方向，交集）'),
+              {
+                className: 'axd-group-head',
+                onClick: () =>
+                  setOpenDisciplines((current) => {
+                    const next = new Set(current);
+                    if (next.has(discipline.id)) next.delete(discipline.id);
+                    else next.add(discipline.id);
+                    return next;
+                  }),
+              },
+              h('span', null, discipline.name),
               h(
-                'div',
-                { className: 'axd-row' },
-                h(
-                  'select',
-                  { className: 'axd-select', value: comboA, onChange: (event) => setComboA(event.target.value) },
-                  allCatalog.map((item) => h('option', { key: item.topic.id, value: item.topic.id }, item.topic.name)),
-                ),
-                h('span', { className: 'axd-sub' }, '×'),
-                h(
-                  'select',
-                  { className: 'axd-select', value: comboB, onChange: (event) => setComboB(event.target.value) },
-                  allCatalog.map((item) => h('option', { key: item.topic.id, value: item.topic.id }, item.topic.name)),
-                ),
-                h('button', { className: 'axd-btn', type: 'button', onClick: addCombo }, '加入组合'),
+                'span',
+                { className: 'axd-intro' },
+                `${discipline.areas.reduce(
+                  (sum, area) => sum + area.facets.filter((facet) => selected.has(facet.id)).length,
+                  0,
+                )} 选`,
               ),
             ),
-            h(
-              'div',
-              { className: 'axd-sec' },
-              h('div', { className: 'axd-label' }, '单个方向'),
-              (data.domains ?? []).map((domain) =>
-                h(
-                  'div',
-                  { key: domain.id, className: 'axd-group' },
-                  h(
-                    'div',
-                    {
-                      className: 'axd-group-head',
-                      onClick: () =>
-                        setOpenDomains((current) => {
-                          const next = new Set(current);
-                          if (next.has(domain.id)) next.delete(domain.id);
-                          else next.add(domain.id);
-                          return next;
-                        }),
-                    },
-                    h('span', null, domain.name),
-                    h(
-                      'span',
-                      { className: 'axd-intro' },
-                      `${domain.topics.filter((topic) => selectedIds.has(topic.id)).length} 选`,
-                    ),
-                  ),
-                  openDomains.has(domain.id)
-                    ? h(
-                        'div',
-                        { className: 'axd-group-body' },
-                        domain.intro
-                          ? h('div', { className: 'axd-intro', style: { marginBottom: 6 } }, domain.intro)
-                          : null,
-                        domain.topics.map((topic) =>
-                          h(
-                            'label',
-                            { key: topic.id, className: 'axd-check' },
-                            h('input', {
-                              type: 'checkbox',
-                              checked: selectedIds.has(topic.id),
-                              onChange: () => toggleCatalog(topic),
-                            }),
-                            h(
-                              'span',
-                              { className: 'axd-check-b' },
-                              h('span', { style: { fontSize: 13 } }, topic.name),
-                              h('span', { className: 'axd-intro' }, topic.intro),
-                            ),
-                          ),
-                        ),
-                      )
-                    : null,
-                ),
-              ),
-            ),
-            activeTopic
+            openDisciplines.has(discipline.id)
               ? h(
                   'div',
-                  null,
-                  h('div', { className: 'axd-label' }, `「${activeTopic.name}」的关键词（组内取或，组间取与）`),
-                  activeTopic.groups.map((group, index) =>
+                  { className: 'axd-group-body' },
+                  discipline.areas.map((area) =>
                     h(
                       'div',
-                      { key: index, className: 'axd-field' },
-                      activeTopic.groups.length > 1
-                        ? h('div', { className: 'axd-sub' }, group.name)
-                        : null,
-                      h('textarea', {
-                        className: 'axd-textarea',
-                        value: keywordText[`${activeTopic.id}::${index}`] ?? keywordsText(group.keywords),
-                        onChange: (event) => updateGroupKeywords(activeTopic.id, index, event.target.value),
-                      }),
+                      { key: area.id },
+                      h('div', { className: 'axd-area' }, area.name),
+                      area.facets.map((facet) =>
+                        h(
+                          'label',
+                          { key: facet.id, className: 'axd-check', title: Object.keys(facet.keywords).join('、') },
+                          h('input', {
+                            type: 'checkbox',
+                            checked: selected.has(facet.id),
+                            onChange: () => toggleFacet(facet.id),
+                          }),
+                          h(
+                            'span',
+                            { className: 'axd-check-b' },
+                            h('span', null, facet.name),
+                            h('span', { className: 'axd-intro' }, facet.intro),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 )
               : null,
           ),
         ),
-        status ? h('div', { className: 'axd-sub', style: { marginTop: 12 } }, status) : null,
+        h(
+          'div',
+          { className: 'axd-row' },
+          h(
+            'div',
+            null,
+            h('label', { className: 'axd-label' }, '最多展示'),
+            h('input', {
+              className: 'axd-input',
+              type: 'number',
+              value: draft.maxItems,
+              onChange: (event) =>
+                setDraft((current) => ({ ...current, maxItems: Number(event.target.value) || 60 })),
+            }),
+          ),
+          h(
+            'div',
+            null,
+            h('label', { className: 'axd-label' }, '最低得分'),
+            h('input', {
+              className: 'axd-input',
+              type: 'number',
+              value: draft.minScore,
+              onChange: (event) =>
+                setDraft((current) => ({ ...current, minScore: Number(event.target.value) || 0 })),
+            }),
+          ),
+          h(
+            'div',
+            null,
+            h('label', { className: 'axd-label' }, '去重回看（天）'),
+            h('input', {
+              className: 'axd-input',
+              type: 'number',
+              value: draft.dedupeDays,
+              onChange: (event) =>
+                setDraft((current) => ({ ...current, dedupeDays: Number(event.target.value) || 7 })),
+            }),
+          ),
+        ),
+        status ? h('div', { className: 'axd-sub', style: { marginTop: 10 } }, status) : null,
         h(
           'div',
           { className: 'axd-foot' },
@@ -536,7 +414,6 @@ window.__ModuleLoader__.load({
       const [refreshing, setRefreshing] = useState(false);
       const [exporting, setExporting] = useState(false);
       const [view, setView] = useState('list');
-      const [filter, setFilter] = useState('all');
 
       const load = useCallback(async () => {
         setBusy(true);
@@ -554,17 +431,19 @@ window.__ModuleLoader__.load({
         load();
       }, [load]);
 
+      const saveConfig = useCallback(async (patch) => {
+        const current = await apiFetch('/state');
+        const config = { ...current.config, ...patch };
+        setData({ ...current, config });
+        await apiFetch('/config', { method: 'POST', body: JSON.stringify({ config }) });
+      }, []);
+
       const refresh = useCallback(async () => {
         setRefreshing(true);
         setError('');
         setNotice('');
         try {
-          const payload = await apiFetch('/refresh', { method: 'POST', body: '{}' });
-          setData(payload);
-          const failed = payload?.staged?.stats?.failed ?? [];
-          if (failed.length > 0) {
-            setError(`有方向抓取失败：${failed.map((item) => item.topicName).join('、')}`);
-          }
+          setData(await apiFetch('/refresh', { method: 'POST', body: '{}' }));
         } catch (cause) {
           setError(cause.message);
         } finally {
@@ -588,25 +467,9 @@ window.__ModuleLoader__.load({
         }
       }, []);
 
-      const changeWindow = useCallback(
-        async (value) => {
-          if (!data) return;
-          const nextConfig = { ...data.config, window: windowFromValue(value) };
-          setData({ ...data, config: nextConfig });
-          try {
-            await apiFetch('/config', { method: 'POST', body: JSON.stringify({ config: nextConfig }) });
-          } catch (cause) {
-            setError(cause.message);
-          }
-        },
-        [data],
-      );
-
       const staged = data?.staged ?? null;
-      const groups = staged?.groups ?? [];
+      const papers = staged?.papers ?? [];
       const stats = staged?.stats ?? null;
-      const total = groups.reduce((sum, group) => sum + group.papers.length, 0);
-      const shown = filter === 'all' ? groups : groups.filter((group) => group.topicId === filter);
       const today = data?.today ?? null;
 
       const head = h(
@@ -618,18 +481,40 @@ window.__ModuleLoader__.load({
           {
             className: 'axd-select',
             value: windowValue(data?.config),
-            onChange: (event) => changeWindow(event.target.value),
+            onChange: async (event) => {
+              try {
+                await saveConfig({ window: windowFromValue(event.target.value) });
+              } catch (cause) {
+                setError(cause.message);
+              }
+            },
             disabled: !data,
           },
           windowOptions(data?.config).map((option) =>
             h('option', { key: option.value, value: option.value }, option.label),
           ),
         ),
+        h(
+          'select',
+          {
+            className: 'axd-select',
+            value: data?.config?.sort ?? 'relevance',
+            onChange: async (event) => {
+              try {
+                await saveConfig({ sort: event.target.value });
+              } catch (cause) {
+                setError(cause.message);
+              }
+            },
+            disabled: !data,
+          },
+          SORT_OPTIONS.map((option) => h('option', { key: option.value, value: option.value }, option.label)),
+        ),
         h('div', { className: 'axd-spacer' }),
         h(
           'button',
           { className: 'axd-btn', type: 'button', onClick: () => setView(view === 'settings' ? 'list' : 'settings') },
-          view === 'settings' ? '返回列表' : '方向设置',
+          view === 'settings' ? '返回列表' : '选择方向',
         ),
         h(
           'button',
@@ -672,17 +557,16 @@ window.__ModuleLoader__.load({
           ? h(
               'span',
               null,
-              `扫描 ${stats.scanned} 篇 → 筛出 ${stats.kept ?? 0} 篇` +
+              `方向：${stats.selectionLabel}（${staged?.selection?.mode === 'or' ? '任一' : '都要'}）｜扫描 ${stats.scanned} 篇 → 筛出 ${stats.kept} 篇` +
                 (stats.alreadyExported ? `（另有 ${stats.alreadyExported} 篇前几天的日报里出现过，跳过）` : '') +
-                `｜窗口 ${formatLocal(staged.window?.start)} → ${formatLocal(staged.window?.end)}` +
-                (stats.durationMs ? `｜用时 ${(stats.durationMs / 1000).toFixed(1)}s` : ''),
+                `｜${stats.sortLabel}｜用时 ${(stats.durationMs / 1000).toFixed(1)}s`,
             )
           : h(
               'span',
               null,
               today
                 ? `今天已导出 ${today.papers ?? 0} 篇（${formatLocal(today.exportedAt)}）——点「抓取」看看有什么新的。`
-                : '还没有数据。点「抓取」会把 arXiv 上的新论文拉下来，只暂存，不写笔记。',
+                : '还没有数据。先「选择方向」，再点「抓取」。抓取只暂存，导出才写笔记。',
             ),
       );
 
@@ -695,7 +579,7 @@ window.__ModuleLoader__.load({
               null,
               staged.exportedAt
                 ? `这份结果已经导出过（${formatLocal(staged.exportedAt)}），再导出会用当前结果重写今天的日报。`
-                : `暂存了 ${total} 篇，还没写进笔记目录。`,
+                : `暂存了 ${papers.length} 篇，还没写进笔记目录。`,
             ),
             h('div', { className: 'axd-spacer' }),
             h(
@@ -717,67 +601,23 @@ window.__ModuleLoader__.load({
         meta,
         h(
           'div',
-          { className: 'axd-chips' },
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'axd-chip',
-              'data-active': String(filter === 'all'),
-              onClick: () => setFilter('all'),
-            },
-            `全部 ${total}`,
-          ),
-          groups
-            .filter((group) => group.papers.length > 0)
-            .map((group) =>
-              h(
-                'button',
-                {
-                  key: group.topicId,
-                  type: 'button',
-                  className: 'axd-chip',
-                  'data-active': String(filter === group.topicId),
-                  onClick: () => setFilter(group.topicId),
-                },
-                `${group.topicName} ${group.papers.length}`,
-              ),
-            ),
-        ),
-        h(
-          'div',
           { className: 'axd-scroll' },
           busy && !data ? h('div', { className: 'axd-empty' }, '加载中…') : null,
-          !busy && data && total === 0
+          !busy && data && papers.length === 0
             ? h(
                 'div',
                 { className: 'axd-empty' },
                 stats?.latestPublished
                   ? `扫描了 ${stats.scanned} 篇，最新一篇发布于 ${formatLocal(stats.latestPublished)}；这个窗口内没有符合条件的新论文。`
-                  : '这个窗口内没有新论文。',
+                  : '这个窗口内没有符合条件的论文。',
                 h(
                   'div',
                   { style: { marginTop: 10, fontSize: 12 } },
-                  'arXiv 在美东时间 20:00（北京时间次日 09:00）公布一批，周末不公布，所以早上太早或周末抓取可能是空的。',
+                  'arXiv 在美东时间 20:00（北京时间次日 09:00）公布一批，周末不公布。方向选得太窄时可以切到「任一即可」或放宽窗口。',
                 ),
               )
             : null,
-          shown.map((group) =>
-            group.papers.length === 0
-              ? null
-              : h(
-                  'section',
-                  { key: group.topicId },
-                  filter === 'all'
-                    ? h(
-                        'div',
-                        { className: 'axd-sub', style: { padding: '6px 0 10px' } },
-                        `${group.topicName}（${group.papers.length}）`,
-                      )
-                    : null,
-                  group.papers.map((paper) => h(PaperCard, { key: paper.id, paper })),
-                ),
-          ),
+          papers.map((paper) => h(PaperCard, { key: paper.id, paper })),
         ),
       );
     }
