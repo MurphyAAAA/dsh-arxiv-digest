@@ -91,14 +91,15 @@ function statePayload(notesRoot, day, extra = {}) {
   };
 }
 
-async function runRefresh(notesRoot, requestedDay) {
+async function runRefresh(notesRoot) {
   if (running) throw new Error('已经有一次抓取在进行中，请稍后再试');
   running = true;
   const startedAt = Date.now();
   try {
     const config = loadConfig(notesRoot);
     const now = new Date();
-    const day = requestedDay || dayKey(now);
+    // 抓到的东西一定属于「今天」，不接受把历史日期当抓取目标，避免覆盖旧日报。
+    const day = dayKey(now);
     const window = resolveWindow(config.window, now);
 
     const fetched = new Map();
@@ -171,8 +172,8 @@ export function apply(ctx, config) {
         }
 
         if (method === 'POST' && route === '/refresh') {
-          const body = await readBody(req);
-          const result = await runRefresh(notesRoot, body.day);
+          await readBody(req);
+          const result = await runRefresh(notesRoot);
           sendJson(res, 200, statePayload(notesRoot, result.day, { result }));
           return;
         }

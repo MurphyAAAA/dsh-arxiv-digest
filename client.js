@@ -110,7 +110,7 @@ window.__ModuleLoader__.load({
       .axd-tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px;
         background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); margin-right: 6px; }
       .axd-settings { flex: 1 1 auto; overflow: auto; padding: 16px 24px 32px; min-height: 0; }
-      .axd-grid { display: grid; grid-template-columns: 220px 1fr; gap: 18px; align-items: start; }
+      .axd-grid { display: grid; grid-template-columns: minmax(180px, 220px) 1fr; gap: 18px; align-items: start; }
       .axd-list { border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; overflow: hidden; }
       .axd-list-item { padding: 8px 12px; font-size: 13px; cursor: pointer; display: flex; gap: 8px;
         justify-content: space-between; border-bottom: 1px solid var(--dsw-alias-border-l1); }
@@ -322,6 +322,11 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         { className: 'axd-settings' },
+        h(
+          'div',
+          { className: 'axd-sub', style: { marginBottom: 12 } },
+          '改动要点最下面的「保存配置」才会生效；返回会丢弃未保存的改动。',
+        ),
         h('div', { className: 'axd-grid' },
           h(
             'div',
@@ -501,11 +506,9 @@ window.__ModuleLoader__.load({
         setRefreshing(true);
         setError('');
         try {
-          const payload = await apiFetch('/refresh', {
-            method: 'POST',
-            body: JSON.stringify({ day: day || undefined }),
-          });
+          const payload = await apiFetch('/refresh', { method: 'POST', body: '{}' });
           setData(payload);
+          setDay('');
           const failed = payload?.result?.stats?.failed ?? [];
           if (failed.length > 0) {
             setError(`部分领域抓取失败：${failed.map((item) => item.topicName).join('、')}`);
@@ -515,7 +518,7 @@ window.__ModuleLoader__.load({
         } finally {
           setRefreshing(false);
         }
-      }, [day]);
+      }, []);
 
       const changeWindow = useCallback(
         async (value) => {
@@ -557,6 +560,7 @@ window.__ModuleLoader__.load({
             className: 'axd-select',
             value: data?.day ?? '',
             onChange: (event) => setDay(event.target.value),
+            style: (data?.days ?? []).length > 0 ? undefined : { display: 'none' },
           },
           (data?.days ?? []).map((item) => h('option', { key: item, value: item }, item)),
         ),
