@@ -497,13 +497,7 @@ window.__ModuleLoader__.load({
                 }
               }
               const custom = terms.filter((term) => !inLibrary.has(term.toLowerCase()));
-              if (scopeSet.size === 0) {
-                return h(
-                  'div',
-                  { className: 'axd-kw' },
-                  '先在左边选至少一个 arXiv 分类，右边才会列出这些分类下可用的检索词。',
-                );
-              }
+              const noScope = scopeSet.size === 0;
               const termState = (list) => {
                 const count = list.filter((term) => termSet.has(term)).length;
                 return { count, total: list.length, checked: list.length > 0 && count === list.length, partial: count > 0 && count < list.length };
@@ -536,6 +530,7 @@ window.__ModuleLoader__.load({
               return h(
                 'div',
                 {
+                  key: noScope ? 'no-scope' : (draft.scope?.categories ?? []).join('|'),
                   style: {
                     maxHeight: 320,
                     overflow: 'auto',
@@ -544,6 +539,13 @@ window.__ModuleLoader__.load({
                     padding: '6px 8px',
                   },
                 },
+                noScope
+                  ? h(
+                      'div',
+                      { className: 'axd-kw' },
+                      '先在左边选至少一个 arXiv 分类，右边才会列出这些分类下可用的检索词。',
+                    )
+                  : null,
                 custom.length > 0
                   ? h(
                       'div',
@@ -573,7 +575,10 @@ window.__ModuleLoader__.load({
                       ),
                     )
                   : null,
-                tree.map((area) => {
+                !noScope && tree.length === 0
+                ? h('div', { className: 'axd-kw' }, '当前范围下没有内置词表，可以直接在下面手输检索词。')
+                : null,
+              tree.map((area) => {
                   const areaTerms = area.topics.flatMap((topic) => topic.terms);
                   const shownTopics = area.topics
                     .map((topic) => ({
