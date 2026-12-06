@@ -145,6 +145,8 @@ window.__ModuleLoader__.load({
         padding: 6px 9px; font-size: 13px; }
       .axd-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
       .axd-selected { margin: 0 0 12px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+      .axd-split { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 18px; align-items: start; }
+      .axd-split .axd-tree { max-height: 460px; overflow: auto; }
       .axd-toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 24px 0; flex-wrap: wrap; }
       .axd-card-head { display: flex; gap: 10px; align-items: flex-start; }
       .axd-card-head h3 { margin: 0; }
@@ -360,297 +362,305 @@ window.__ModuleLoader__.load({
               : '这一页的改动需要点最下面的「保存设置」才生效。',
           ),
         ),
-        h('div', { className: 'axd-label' }, `范围（arXiv 官方分类，已选 ${scope.size}）`),
         h(
           'div',
-          { className: 'axd-tree' },
-          (data.tree ?? []).map((group) => {
-            const open = openGroups.has(group.id);
-            const count = group.categories.filter((category) => scope.has(category.id)).length;
-            return h(
+          { className: 'axd-split' },
+          h('div', null,
+            h('div', { className: 'axd-label' }, `范围（arXiv 官方分类，已选 ${scope.size}）`),
+            h(
               'div',
-              { key: group.id },
-              h(
-                'div',
-                { className: 'axd-row-d' },
-                h('span', { className: 'axd-caret', onClick: () => toggleOpen(group.id) }, open ? '▾' : '▸'),
-                h('span', { className: 'axd-grow', onClick: () => toggleOpen(group.id) }, group.name),
-                h(
-                  'span',
-                  { className: 'axd-count', onClick: () => toggleOpen(group.id) },
-                  `${group.categories.length} 个分类 · 已选 ${count}`,
-                ),
-              ),
-              open
-                ? h(
+              { className: 'axd-tree' },
+              (data.tree ?? []).map((group) => {
+                const open = openGroups.has(group.id);
+                const count = group.categories.filter((category) => scope.has(category.id)).length;
+                return h(
+                  'div',
+                  { key: group.id },
+                  h(
                     'div',
-                    { className: 'axd-group-body' },
-                    group.categories.map((category) =>
-                      h(
-                        'label',
-                        { key: category.id, className: 'axd-check' },
-                        h('input', {
-                          type: 'checkbox',
-                          checked: scope.has(category.id),
-                          onChange: () => toggleCategory(category.id),
-                          style: { marginTop: 2 },
-                        }),
-                        h(
-                          'span',
-                          { className: 'axd-check-b' },
-                          h('span', null, category.id),
-                          h('span', { className: 'axd-kw' }, category.name),
-                        ),
-                      ),
+                    { className: 'axd-row-d' },
+                    h('span', { className: 'axd-caret', onClick: () => toggleOpen(group.id) }, open ? '▾' : '▸'),
+                    h('span', { className: 'axd-grow', onClick: () => toggleOpen(group.id) }, group.name),
+                    h(
+                      'span',
+                      { className: 'axd-count', onClick: () => toggleOpen(group.id) },
+                      `${group.categories.length} 个分类 · 已选 ${count}`,
                     ),
-                  )
-                : null,
-            );
-          }),
-        ),
-        h('div', { className: 'axd-label', style: { marginTop: 18 } }, `检索词（已选 ${terms.length}，勾哪个就搜哪个）`),
-        terms.length > 0
-          ? h(
+                  ),
+                  open
+                    ? h(
+                        'div',
+                        { className: 'axd-group-body' },
+                        group.categories.map((category) =>
+                          h(
+                            'label',
+                            { key: category.id, className: 'axd-check' },
+                            h('input', {
+                              type: 'checkbox',
+                              checked: scope.has(category.id),
+                              onChange: () => toggleCategory(category.id),
+                              style: { marginTop: 2 },
+                            }),
+                            h(
+                              'span',
+                              { className: 'axd-check-b' },
+                              h('span', null, category.id),
+                              h('span', { className: 'axd-kw' }, category.name),
+                            ),
+                          ),
+                        ),
+                      )
+                    : null,
+                );
+              }),
+            ),
+          ),
+          h('div', null,
+            h('div', { className: 'axd-label', style: { marginTop: 18 } }, `检索词（已选 ${terms.length}，勾哪个就搜哪个）`),
+            terms.length > 0
+              ? h(
+                  'div',
+                  { className: 'axd-row', style: { marginBottom: 8 } },
+                  terms.map((term) =>
+                    h(
+                      'button',
+                      {
+                        key: term,
+                        className: 'axd-btn axd-btn-sm',
+                        type: 'button',
+                        onClick: () => toggleTerm(term),
+                      },
+                      `${term}  ×`,
+                    ),
+                  ),
+                  h(
+                    'button',
+                    {
+                      className: 'axd-btn axd-btn-sm',
+                      type: 'button',
+                      onClick: () => setDraft((current) => ({ ...current, terms: [] })),
+                    },
+                    '清空',
+                  ),
+                )
+              : h(
+                  'div',
+                  { className: 'axd-kw', style: { marginBottom: 8 } },
+                  '没选词 = 只按范围浏览该分类当天的全部论文。',
+                ),
+            h(
               'div',
               { className: 'axd-row', style: { marginBottom: 8 } },
-              terms.map((term) =>
-                h(
-                  'button',
-                  {
-                    key: term,
-                    className: 'axd-btn axd-btn-sm',
-                    type: 'button',
-                    onClick: () => toggleTerm(term),
-                  },
-                  `${term}  ×`,
-                ),
+              h(
+                'button',
+                {
+                  className: 'axd-btn',
+                  type: 'button',
+                  'data-active': String(draft.match === 'or'),
+                  onClick: () => setDraft((current) => ({ ...current, match: 'or' })),
+                },
+                '任一命中（或）',
               ),
               h(
                 'button',
                 {
-                  className: 'axd-btn axd-btn-sm',
+                  className: 'axd-btn',
                   type: 'button',
-                  onClick: () => setDraft((current) => ({ ...current, terms: [] })),
+                  'data-active': String(draft.match === 'and'),
+                  onClick: () => setDraft((current) => ({ ...current, match: 'and' })),
                 },
-                '清空',
+                '全部命中（且）',
               ),
-            )
-          : h(
-              'div',
-              { className: 'axd-kw', style: { marginBottom: 8 } },
-              '没选词 = 只按范围浏览该分类当天的全部论文。',
             ),
-        h(
-          'div',
-          { className: 'axd-row', style: { marginBottom: 8 } },
-          h(
-            'button',
-            {
-              className: 'axd-btn',
-              type: 'button',
-              'data-active': String(draft.match === 'or'),
-              onClick: () => setDraft((current) => ({ ...current, match: 'or' })),
-            },
-            '任一命中（或）',
-          ),
-          h(
-            'button',
-            {
-              className: 'axd-btn',
-              type: 'button',
-              'data-active': String(draft.match === 'and'),
-              onClick: () => setDraft((current) => ({ ...current, match: 'and' })),
-            },
-            '全部命中（且）',
-          ),
-        ),
-        h('input', {
-          className: 'axd-search',
-          placeholder: '在词表里搜，比如 hate speech、sarcasm、meme',
-          value: termQuery,
-          onChange: (event) => setTermQuery(event.target.value),
-        }),
-        (() => {
-          const tree = data.termTree ?? [];
-          const q = termQuery.trim().toLowerCase();
-          const inLibrary = new Set();
-          for (const area of tree) {
-            for (const topic of area.topics) {
-              for (const term of topic.terms) inLibrary.add(term.toLowerCase());
-            }
-          }
-          const custom = terms.filter((term) => !inLibrary.has(term.toLowerCase()));
-          const termState = (list) => {
-            const count = list.filter((term) => termSet.has(term)).length;
-            return { count, total: list.length, checked: list.length > 0 && count === list.length, partial: count > 0 && count < list.length };
-          };
-          const toggleList = (list) => {
-            const state = termState(list);
-            setDraft((current) => {
-              const currentTerms = current.terms ?? [];
-              if (state.checked) {
-                return { ...current, terms: currentTerms.filter((term) => !list.includes(term)) };
+            h('input', {
+              className: 'axd-search',
+              placeholder: '在词表里搜，比如 hate speech、sarcasm、meme',
+              value: termQuery,
+              onChange: (event) => setTermQuery(event.target.value),
+            }),
+            (() => {
+              const tree = data.termTree ?? [];
+              const q = termQuery.trim().toLowerCase();
+              const inLibrary = new Set();
+              for (const area of tree) {
+                for (const topic of area.topics) {
+                  for (const term of topic.terms) inLibrary.add(term.toLowerCase());
+                }
               }
-              const next = [...currentTerms];
-              for (const term of list) if (!next.includes(term)) next.push(term);
-              return { ...current, terms: next };
-            });
-          };
-          const box = (list) => {
-            const state = termState(list);
-            return h('input', {
-              type: 'checkbox',
-              checked: state.checked,
-              ref: (el) => {
-                if (el) el.indeterminate = state.partial;
-              },
-              onClick: (event) => event.stopPropagation(),
-              onChange: () => toggleList(list),
-            });
-          };
+              const custom = terms.filter((term) => !inLibrary.has(term.toLowerCase()));
+              const termState = (list) => {
+                const count = list.filter((term) => termSet.has(term)).length;
+                return { count, total: list.length, checked: list.length > 0 && count === list.length, partial: count > 0 && count < list.length };
+              };
+              const toggleList = (list) => {
+                const state = termState(list);
+                setDraft((current) => {
+                  const currentTerms = current.terms ?? [];
+                  if (state.checked) {
+                    return { ...current, terms: currentTerms.filter((term) => !list.includes(term)) };
+                  }
+                  const next = [...currentTerms];
+                  for (const term of list) if (!next.includes(term)) next.push(term);
+                  return { ...current, terms: next };
+                });
+              };
+              const box = (list) => {
+                const state = termState(list);
+                return h('input', {
+                  type: 'checkbox',
+                  checked: state.checked,
+                  ref: (el) => {
+                    if (el) el.indeterminate = state.partial;
+                  },
+                  onClick: (event) => event.stopPropagation(),
+                  onChange: () => toggleList(list),
+                });
+              };
 
-          return h(
-            'div',
-            {
-              style: {
-                maxHeight: 320,
-                overflow: 'auto',
-                border: '1px solid var(--dsw-alias-border-l1)',
-                borderRadius: 8,
-                padding: '6px 8px',
-              },
-            },
-            custom.length > 0
-              ? h(
-                  'div',
-                  { style: { marginBottom: 6 } },
-                  h(
-                    'div',
-                    { className: 'axd-row-a' },
-                    box(custom),
-                    h('span', { className: 'axd-grow' }, `我加的词（${custom.length}）`),
-                  ),
-                  h(
-                    'div',
-                    { className: 'axd-group-body' },
-                    custom.map((term) =>
-                      h(
-                        'label',
-                        { key: term, className: 'axd-check' },
-                        h('input', {
-                          type: 'checkbox',
-                          checked: termSet.has(term),
-                          onChange: () => toggleTerm(term),
-                          style: { marginTop: 2 },
-                        }),
-                        h('span', { className: 'axd-check-b' }, h('span', null, term)),
-                      ),
-                    ),
-                  ),
-                )
-              : null,
-            tree.map((area) => {
-              const areaTerms = area.topics.flatMap((topic) => topic.terms);
-              const shownTopics = area.topics
-                .map((topic) => ({
-                  ...topic,
-                  terms: q ? topic.terms.filter((term) => term.toLowerCase().includes(q)) : topic.terms,
-                }))
-                .filter((topic) => topic.terms.length > 0);
-              if (q && shownTopics.length === 0 && !area.name.toLowerCase().includes(q)) return null;
-              const open = q ? true : openTerms.has(area.id);
               return h(
                 'div',
-                { key: area.id, style: { marginBottom: 4 } },
-                h(
-                  'div',
-                  { className: 'axd-row-d', style: { background: 'transparent', borderTop: 'none' } },
-                  box(areaTerms),
-                  h(
-                    'span',
-                    {
-                      className: 'axd-caret',
-                      onClick: () => toggleTermOpen(area.id),
-                    },
-                    open ? '▾' : '▸',
-                  ),
-                  h('span', { className: 'axd-grow', onClick: () => toggleTermOpen(area.id) }, area.name),
-                  h(
-                    'span',
-                    { className: 'axd-count', onClick: () => toggleTermOpen(area.id) },
-                    `${termState(areaTerms).count}/${areaTerms.length}`,
-                  ),
-                ),
-                open
-                  ? shownTopics.map((topic) =>
+                {
+                  style: {
+                    maxHeight: 320,
+                    overflow: 'auto',
+                    border: '1px solid var(--dsw-alias-border-l1)',
+                    borderRadius: 8,
+                    padding: '6px 8px',
+                  },
+                },
+                custom.length > 0
+                  ? h(
+                      'div',
+                      { style: { marginBottom: 6 } },
                       h(
                         'div',
-                        { key: topic.id, style: { paddingLeft: 14 } },
-                        h(
-                          'div',
-                          { className: 'axd-row-a' },
-                          box(topic.terms),
+                        { className: 'axd-row-a' },
+                        box(custom),
+                        h('span', { className: 'axd-grow' }, `我加的词（${custom.length}）`),
+                      ),
+                      h(
+                        'div',
+                        { className: 'axd-group-body' },
+                        custom.map((term) =>
                           h(
-                            'span',
-                            {
-                              className: 'axd-caret',
-                              onClick: () => toggleTermOpen(topic.id),
-                            },
-                            (q ? true : openTerms.has(topic.id)) ? '▾' : '▸',
-                          ),
-                          h(
-                            'span',
-                            { className: 'axd-grow', onClick: () => toggleTermOpen(topic.id) },
-                            topic.name,
-                          ),
-                          h(
-                            'span',
-                            { className: 'axd-count', onClick: () => toggleTermOpen(topic.id) },
-                            `${termState(topic.terms).count}/${topic.terms.length}`,
+                            'label',
+                            { key: term, className: 'axd-check' },
+                            h('input', {
+                              type: 'checkbox',
+                              checked: termSet.has(term),
+                              onChange: () => toggleTerm(term),
+                              style: { marginTop: 2 },
+                            }),
+                            h('span', { className: 'axd-check-b' }, h('span', null, term)),
                           ),
                         ),
-                        (q ? true : openTerms.has(topic.id))
-                          ? h(
-                              'div',
-                              { className: 'axd-group-body', style: { paddingLeft: 20 } },
-                              topic.terms.map((term) =>
-                                h(
-                                  'label',
-                                  { key: term, className: 'axd-check' },
-                                  h('input', {
-                                    type: 'checkbox',
-                                    checked: termSet.has(term),
-                                    onChange: () => toggleTerm(term),
-                                    style: { marginTop: 2 },
-                                  }),
-                                  h('span', { className: 'axd-check-b' }, h('span', null, term)),
-                                ),
-                              ),
-                            )
-                          : null,
                       ),
                     )
                   : null,
+                tree.map((area) => {
+                  const areaTerms = area.topics.flatMap((topic) => topic.terms);
+                  const shownTopics = area.topics
+                    .map((topic) => ({
+                      ...topic,
+                      terms: q ? topic.terms.filter((term) => term.toLowerCase().includes(q)) : topic.terms,
+                    }))
+                    .filter((topic) => topic.terms.length > 0);
+                  if (q && shownTopics.length === 0 && !area.name.toLowerCase().includes(q)) return null;
+                  const open = q ? true : openTerms.has(area.id);
+                  return h(
+                    'div',
+                    { key: area.id, style: { marginBottom: 4 } },
+                    h(
+                      'div',
+                      { className: 'axd-row-d', style: { background: 'transparent', borderTop: 'none' } },
+                      box(areaTerms),
+                      h(
+                        'span',
+                        {
+                          className: 'axd-caret',
+                          onClick: () => toggleTermOpen(area.id),
+                        },
+                        open ? '▾' : '▸',
+                      ),
+                      h('span', { className: 'axd-grow', onClick: () => toggleTermOpen(area.id) }, area.name),
+                      h(
+                        'span',
+                        { className: 'axd-count', onClick: () => toggleTermOpen(area.id) },
+                        `${termState(areaTerms).count}/${areaTerms.length}`,
+                      ),
+                    ),
+                    open
+                      ? shownTopics.map((topic) =>
+                          h(
+                            'div',
+                            { key: topic.id, style: { paddingLeft: 14 } },
+                            h(
+                              'div',
+                              { className: 'axd-row-a' },
+                              box(topic.terms),
+                              h(
+                                'span',
+                                {
+                                  className: 'axd-caret',
+                                  onClick: () => toggleTermOpen(topic.id),
+                                },
+                                (q ? true : openTerms.has(topic.id)) ? '▾' : '▸',
+                              ),
+                              h(
+                                'span',
+                                { className: 'axd-grow', onClick: () => toggleTermOpen(topic.id) },
+                                topic.name,
+                              ),
+                              h(
+                                'span',
+                                { className: 'axd-count', onClick: () => toggleTermOpen(topic.id) },
+                                `${termState(topic.terms).count}/${topic.terms.length}`,
+                              ),
+                            ),
+                            (q ? true : openTerms.has(topic.id))
+                              ? h(
+                                  'div',
+                                  { className: 'axd-group-body', style: { paddingLeft: 20 } },
+                                  topic.terms.map((term) =>
+                                    h(
+                                      'label',
+                                      { key: term, className: 'axd-check' },
+                                      h('input', {
+                                        type: 'checkbox',
+                                        checked: termSet.has(term),
+                                        onChange: () => toggleTerm(term),
+                                        style: { marginTop: 2 },
+                                      }),
+                                      h('span', { className: 'axd-check-b' }, h('span', null, term)),
+                                    ),
+                                  ),
+                                )
+                              : null,
+                          ),
+                        )
+                      : null,
+                  );
+                }),
               );
-            }),
-          );
-        })(),
-        h(
-          'div',
-          { className: 'axd-row', style: { marginTop: 8 } },
-          h('input', {
-            className: 'axd-input',
-            style: { width: 240 },
-            placeholder: '词表里没有？自己加一个词',
-            value: customTerm,
-            onChange: (event) => setCustomTerm(event.target.value),
-            onKeyDown: (event) => {
-              if (event.key === 'Enter') addCustom();
-            },
-          }),
-          h('button', { className: 'axd-btn', type: 'button', onClick: addCustom }, '加入检索词'),
-        ),
+            })(),
+            h(
+              'div',
+              { className: 'axd-row', style: { marginTop: 8 } },
+              h('input', {
+                className: 'axd-input',
+                style: { width: 240 },
+                placeholder: '词表里没有？自己加一个词',
+                value: customTerm,
+                onChange: (event) => setCustomTerm(event.target.value),
+                onKeyDown: (event) => {
+                  if (event.key === 'Enter') addCustom();
+                },
+              }),
+              h('button', { className: 'axd-btn', type: 'button', onClick: addCustom }, '加入检索词'),
+            ),
 
+          ),
+        ),
         h('div', { className: 'axd-label', style: { marginTop: 18 } }, '抓取与数量'),
         h(
           'div',
