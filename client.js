@@ -683,7 +683,7 @@ window.__ModuleLoader__.load({
               null,
               `${stats.selectionLabel}（${staged?.selection?.mode === 'or' ? '任一' : '都要'}）｜扫描 ${stats.scanned} 篇 → 展示 ${stats.kept} 篇` +
                 (stats.alreadyExported ? `（另有 ${stats.alreadyExported} 篇前几天的日报里出现过，跳过）` : '') +
-                `｜${stats.keywordFiltered ? '关键词筛选' : '只按分类'}｜${stats.sortLabel}｜用时 ${(stats.durationMs / 1000).toFixed(1)}s`,
+                `｜${stats.keywordFiltered ? '关键词筛选' : '只按分类'}｜${stats.sortLabel}｜用时 ${(stats.durationMs / 1000).toFixed(1)}s` + (stats.scanned >= (data?.config?.scanPerRequest ?? 400) ? '（已达单次抓取上限，总数可能更多）' : ''),
             )
           : h(
               'span',
