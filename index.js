@@ -56,6 +56,7 @@ const TREE = CATALOG.map((discipline) => {
 
 let staged = null;
 let job = { state: 'idle', phase: '', startedAt: 0, finishedAt: 0, error: null };
+let current = null;
 
 function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
@@ -126,6 +127,8 @@ function statePayload(notesRoot) {
 async function runRefresh(notesRoot) {
   job = { state: 'running', phase: '准备查询', startedAt: Date.now(), finishedAt: 0, error: null };
   const startedAt = Date.now();
+  const controller = new AbortController();
+  current = controller;
   try {
     const config = loadConfig(notesRoot);
     const now = new Date();
@@ -144,10 +147,11 @@ async function runRefresh(notesRoot) {
     const byId = new Map();
     const failures = [];
     for (let index = 0; index < plan.queries.length; index += 1) {
+      if (controller.signal.aborted) throw new Error('已取消');
       const item = plan.queries[index];
       job.phase = `请求 arXiv（${index + 1}/${plan.queries.length}：${item.node.name}）`;
       try {
-        const papers = await fetchSearch(item.query, { maxResults: item.maxResults });
+        const papers = await fetchSearch(item.query, { maxResults: item.maxResults, signal: controller.signal });
         for (const paper of papers) if (!byId.has(paper.id)) byId.set(paper.id, paper);
       } catch (error) {
         failures.push({ node: item.node.name, message: String(error?.message ?? error) });
@@ -203,13 +207,16 @@ async function runRefresh(notesRoot) {
     };
     job = { state: 'done', phase: '完成', startedAt, finishedAt: Date.now(), error: null };
   } catch (error) {
+    const cancelled = controller.signal.aborted || /已取消/.test(String(error?.message ?? error));
     job = {
-      state: 'error',
+      state: cancelled ? 'cancelled' : 'error',
       phase: '',
       startedAt,
       finishedAt: Date.now(),
-      error: String(error?.message ?? error),
+      error: cancelled ? null : String(error?.message ?? error),
     };
+  } finally {
+    current = null;
   }
 }
 
@@ -249,13 +256,31 @@ export function apply(ctx, config) {
           return;
         }
 
-        if (method === 'POST' && route === '/export') {
+        if (method === 'POST' && route === '/cancel') {
           await readBody(req);
+          if (job.state !== 'running' || !current) {
+            sendJson(res, 409, { ok: false, error: { message: '当前没有在抓取' } });
+            return;
+          }
+          job = { ...job, phase: '正在取消' };
+          current.abort();
+          sendJson(res, 200, statePayload(notesRoot));
+          return;
+        }
+
+        if (method === 'POST' && route === '/export') {
+          const body = await readBody(req);
           if (!staged) {
             sendJson(res, 409, { ok: false, error: { message: '还没有暂存结果，先点「抓取」' } });
             return;
           }
-          const files = writeExport(notesRoot, staged);
+          const ids = Array.isArray(body.ids) ? new Set(body.ids.map(String)) : null;
+          const papers = ids ? staged.papers.filter((paper) => ids.has(paper.id)) : staged.papers;
+          if (papers.length === 0) {
+            sendJson(res, 409, { ok: false, error: { message: '没有勾选任何论文' } });
+            return;
+          }
+          const files = writeExport(notesRoot, { ...staged, papers });
           staged = { ...staged, exportedAt: new Date(), exported: files };
           sendJson(res, 200, { ...statePayload(notesRoot), files });
           return;
