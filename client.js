@@ -673,7 +673,7 @@ window.__ModuleLoader__.load({
               'span',
               null,
               `扫描 ${stats.scanned} 篇 → 筛出 ${stats.kept ?? 0} 篇` +
-                (stats.alreadyExported ? `（另有 ${stats.alreadyExported} 篇之前已导出，跳过）` : '') +
+                (stats.alreadyExported ? `（另有 ${stats.alreadyExported} 篇前几天的日报里出现过，跳过）` : '') +
                 `｜窗口 ${formatLocal(staged.window?.start)} → ${formatLocal(staged.window?.end)}` +
                 (stats.durationMs ? `｜用时 ${(stats.durationMs / 1000).toFixed(1)}s` : ''),
             )
@@ -694,7 +694,7 @@ window.__ModuleLoader__.load({
               'span',
               null,
               staged.exportedAt
-                ? `这份结果已经导出过（${formatLocal(staged.exportedAt)}），再导出会覆盖今天的日报。`
+                ? `这份结果已经导出过（${formatLocal(staged.exportedAt)}），再导出会用当前结果重写今天的日报。`
                 : `暂存了 ${total} 篇，还没写进笔记目录。`,
             ),
             h('div', { className: 'axd-spacer' }),

@@ -116,7 +116,7 @@ async function runRefresh(notesRoot) {
       await sleep(3000);
     }
 
-    const seen = exportedIds(notesRoot, config.dedupeDays);
+    const seen = exportedIds(notesRoot, config.dedupeDays, { skipDay: day });
     const { groups, stats } = groupPapers(config, fetched, { start: window.start });
     let duplicate = 0;
     const kept = groups.map((group) => ({
