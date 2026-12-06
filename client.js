@@ -554,7 +554,7 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-kw', style: { marginTop: 6 } },
-          '规则：勾「方向」= 分类范围内按关键词筛（交集/并集按上面选）；勾学科或领域 = 浏览该分类下的全部论文，不做关键词筛选。每个选择各自查询后合并，所以「持续学习 + 数学」会同时给你两边的结果。',
+          '规则：每个选择都是一个判定——方向 = 关键词命中，学科/领域 = 论文分类属于它；再用上面的「都要满足 / 任一即可」组合。只看数学 = 浏览；「数学 + 持续学习」选交集，就是数学里讲持续学习的论文。每个选择各自查询后合并。',
         ),
         h(
           'div',
@@ -696,7 +696,6 @@ window.__ModuleLoader__.load({
         if (discipline.facets) for (const facet of discipline.facets) facetIds.add(facet.id);
         for (const area of discipline.areas) for (const facet of area.facets) facetIds.add(facet.id);
       }
-      const hasParent = (data?.config?.selection?.nodes ?? []).some((id) => !facetIds.has(id));
       const staged = data?.staged ?? null;
       const papers = staged?.papers ?? [];
       const stats = staged?.stats ?? null;
@@ -733,16 +732,13 @@ window.__ModuleLoader__.load({
           {
             className: 'axd-btn',
             type: 'button',
-            'data-active': String(filterOn && !hasParent),
-            disabled: hasParent,
-            title: hasParent
-              ? '勾了上层分类（学科/领域）时只按分类浏览，关键词筛选不生效'
-              : filterOn
-                ? '按方向关键词筛选'
-                : '只按分类抓取，不筛关键词',
+            'data-active': String(filterOn),
+            title: filterOn
+              ? '方向节点按关键词判定；学科/领域节点按分类判定'
+              : '所有节点都按分类判定（不看关键词）',
             onClick: () => patchConfig({ keywordFilter: !filterOn }),
           },
-          hasParent ? '筛选：不适用（选了上层分类）' : filterOn ? '筛选：分类+关键词' : '筛选：只按分类',
+          filterOn ? '方向按关键词' : '全部按分类',
         ),
         h('div', { className: 'axd-spacer' }),
         h(

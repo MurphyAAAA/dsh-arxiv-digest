@@ -191,7 +191,7 @@ async function runRefresh(notesRoot) {
         durationMs: Date.now() - startedAt,
         query: plan.queries.map((item) => `# ${item.node.name}（${item.maxResults}）\n${item.query}`).join('\n\n'),
         queryCount: plan.queries.length,
-        keywordFiltered: plan.useKeywords,
+        keywordFiltered: config.keywordFilter && resolved.nodes.some((node) => node.level === 'facet'),
         droppedTerms: plan.droppedTerms,
         broad: plan.broad,
         facetCount: plan.facetCount,
