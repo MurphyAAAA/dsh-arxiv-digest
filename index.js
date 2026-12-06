@@ -27,16 +27,17 @@ const TREE = ARXIV_GROUPS.map((group) => ({
   categories: group.categories.map(([id, name]) => ({ id, name })),
 }));
 
-/** 可选的检索词：按主题分组（主题只是给你找词用的，不是分类） */
-const TERM_GROUPS = CATALOG.flatMap((discipline) =>
-  discipline.areas.flatMap((area) =>
-    area.facets.map((facet) => ({
+/** 检索词树：领域 → 主题 → 词。只是把可选词按层次摊开，勾一个词就搜那个词。 */
+const TERM_TREE = CATALOG.flatMap((discipline) =>
+  discipline.areas.map((area) => ({
+    id: area.id,
+    name: area.name,
+    topics: area.facets.map((facet) => ({
       id: facet.id,
-      group: area.name,
       name: facet.name,
-      terms: Object.keys(facet.keywords ?? {}),
+      terms: [...new Set(Object.keys(facet.keywords ?? {}))],
     })),
-  ),
+  })),
 );
 
 let staged = null;
@@ -103,7 +104,7 @@ function statePayload(notesRoot) {
     ok: true,
     notesRoot,
     tree: TREE,
-    termGroups: TERM_GROUPS,
+    termTree: TERM_TREE,
     config,
     label,
     day: today,
