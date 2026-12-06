@@ -86,9 +86,10 @@ window.__ModuleLoader__.load({
         cursor: pointer; line-height: 1.4; white-space: nowrap; }
       .axd-btn:not(.axd-btn-primary):hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); }
       .axd-btn:disabled { opacity: .5; cursor: default; }
-      .axd-btn-primary { background: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary);
-        color: #fff; font-weight: 500; }
-      .axd-btn-primary:hover:not(:disabled) { background: var(--dsw-alias-brand-primary); filter: brightness(.92); }
+      .axd-btn-primary { background: var(--dsw-alias-label-primary);
+        border-color: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-base); font-weight: 600; }
+      .axd-btn-primary:hover:not(:disabled) { background: var(--dsw-alias-label-primary);
+        border-color: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-base); opacity: .85; }
       .axd-query { margin: 12px 24px 0; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px;
         padding: 8px 12px; font-size: 12px; color: var(--dsw-alias-label-secondary);
         background: var(--dsw-alias-bg-layer-1); }
@@ -143,7 +144,25 @@ window.__ModuleLoader__.load({
         background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); border-radius: 8px;
         padding: 6px 9px; font-size: 13px; }
       .axd-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
-      .axd-selected { margin: 0 0 14px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+      .axd-selected { margin: 0 0 12px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+      .axd-search { width: 100%; box-sizing: border-box; border: 1px solid var(--dsw-alias-border-l2);
+        background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); border-radius: 8px;
+        padding: 7px 10px; font-size: 13px; margin-bottom: 12px; }
+      .axd-tree { border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; overflow: hidden; }
+      .axd-row-d { display: flex; align-items: center; gap: 8px; padding: 9px 12px; cursor: pointer;
+        background: var(--dsw-alias-bg-layer-1); border-top: 1px solid var(--dsw-alias-border-l1);
+        font-size: 13px; font-weight: 600; }
+      .axd-row-a { display: flex; align-items: center; gap: 8px; padding: 7px 12px 7px 30px; cursor: pointer;
+        font-size: 12px; color: var(--dsw-alias-label-secondary);
+        border-top: 1px solid var(--dsw-alias-border-l1); }
+      .axd-row-a:hover, .axd-row-d:hover { background: var(--dsw-alias-bg-layer-2); }
+      .axd-caret { width: 10px; display: inline-block; text-align: center; color: var(--dsw-alias-label-secondary); }
+      .axd-grow { flex: 1 1 auto; }
+      .axd-count { font-size: 11px; color: var(--dsw-alias-label-secondary); }
+      .axd-facet { display: flex; gap: 8px; align-items: flex-start; padding: 6px 12px 6px 44px;
+        font-size: 13px; cursor: pointer; }
+      .axd-facet:hover { background: var(--dsw-alias-bg-layer-2); }
+      .axd-kw { font-size: 11px; color: var(--dsw-alias-label-secondary); margin-top: 2px; line-height: 1.5; }
     `;
 
     function Icon({ size = 20, active = false }) {
@@ -220,16 +239,32 @@ window.__ModuleLoader__.load({
 
     function Settings({ data, onClose, onSaved }) {
       const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(data.config)));
-      const [openDisciplines, setOpenDisciplines] = useState(() => new Set([data.catalog?.[0]?.id].filter(Boolean)));
+      const [openDisciplines, setOpenDisciplines] = useState(() => new Set());
+      const [openAreas, setOpenAreas] = useState(() => new Set());
+      const [query, setQuery] = useState('');
       const [status, setStatus] = useState('');
       const [saving, setSaving] = useState(false);
 
       const selected = new Set(draft.selection.facets);
-      const names = [];
-      for (const discipline of data.catalog ?? []) {
+      const q = query.trim().toLowerCase();
+      const catalog = data.catalog ?? [];
+
+      const facetMatches = (facet) =>
+        !q ||
+        facet.name.toLowerCase().includes(q) ||
+        String(facet.intro ?? '').toLowerCase().includes(q) ||
+        Object.keys(facet.keywords ?? {}).some((keyword) => keyword.toLowerCase().includes(q));
+      const areaMatches = (area) => !q || area.name.toLowerCase().includes(q) || area.facets.some(facetMatches);
+      const disciplineMatches = (discipline) =>
+        !q || discipline.name.toLowerCase().includes(q) || discipline.areas.some(areaMatches);
+
+      const selectedNames = [];
+      let total = 0;
+      for (const discipline of catalog) {
         for (const area of discipline.areas) {
           for (const facet of area.facets) {
-            if (selected.has(facet.id)) names.push(facet.name);
+            total += 1;
+            if (selected.has(facet.id)) selectedNames.push(facet.name);
           }
         }
       }
@@ -269,7 +304,7 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-selected' },
-          `已选 ${names.length} 个方向：${names.join('、') || '（空）'}`,
+          `已选 ${selectedNames.length} / ${total} 个方向：${selectedNames.join('、') || '（空）'}`,
         ),
         h(
           'div',
@@ -287,7 +322,7 @@ window.__ModuleLoader__.load({
                 onClick: () =>
                   setDraft((current) => ({ ...current, selection: { ...current.selection, mode: 'and' } })),
               },
-              '都要满足（交集，更精准）',
+              '都要满足（交集）',
             ),
             h(
               'button',
@@ -298,71 +333,102 @@ window.__ModuleLoader__.load({
                 onClick: () =>
                   setDraft((current) => ({ ...current, selection: { ...current.selection, mode: 'or' } })),
               },
-              '任一即可（并集，更宽）',
+              '任一即可（并集）',
             ),
           ),
         ),
-        (data.catalog ?? []).map((discipline) =>
-          h(
-            'div',
-            { key: discipline.id, className: 'axd-group' },
-            h(
+        h('input', {
+          className: 'axd-search',
+          placeholder: '搜方向或关键词，比如 多模态、EEG、对抗、持续学习',
+          value: query,
+          onChange: (event) => setQuery(event.target.value),
+        }),
+        h(
+          'div',
+          { className: 'axd-tree' },
+          catalog.filter(disciplineMatches).map((discipline) => {
+            const open = q ? true : openDisciplines.has(discipline.id);
+            const count = discipline.areas.reduce(
+              (sum, area) => sum + area.facets.filter((facet) => selected.has(facet.id)).length,
+              0,
+            );
+            const facetTotal = discipline.areas.reduce((sum, area) => sum + area.facets.length, 0);
+            return h(
               'div',
-              {
-                className: 'axd-group-head',
-                onClick: () =>
-                  setOpenDisciplines((current) => {
-                    const next = new Set(current);
-                    if (next.has(discipline.id)) next.delete(discipline.id);
-                    else next.add(discipline.id);
-                    return next;
-                  }),
-              },
-              h('span', null, discipline.name),
+              { key: discipline.id },
               h(
-                'span',
-                { className: 'axd-intro' },
-                `${discipline.areas.reduce(
-                  (sum, area) => sum + area.facets.filter((facet) => selected.has(facet.id)).length,
-                  0,
-                )} 选`,
+                'div',
+                {
+                  className: 'axd-row-d',
+                  onClick: () =>
+                    setOpenDisciplines((current) => {
+                      const next = new Set(current);
+                      if (next.has(discipline.id)) next.delete(discipline.id);
+                      else next.add(discipline.id);
+                      return next;
+                    }),
+                },
+                h('span', { className: 'axd-caret' }, open ? '▾' : '▸'),
+                h('span', { className: 'axd-grow' }, discipline.name),
+                h('span', { className: 'axd-count' }, `${facetTotal} 个方向 · 已选 ${count}`),
               ),
-            ),
-            openDisciplines.has(discipline.id)
-              ? h(
-                  'div',
-                  { className: 'axd-group-body' },
-                  discipline.areas.map((area) =>
-                    h(
+              open
+                ? discipline.areas.filter(areaMatches).map((area) => {
+                    const areaOpen = q ? true : openAreas.has(area.id);
+                    const areaCount = area.facets.filter((facet) => selected.has(facet.id)).length;
+                    return h(
                       'div',
                       { key: area.id },
-                      h('div', { className: 'axd-area' }, area.name),
-                      area.facets.map((facet) =>
-                        h(
-                          'label',
-                          { key: facet.id, className: 'axd-check', title: Object.keys(facet.keywords).join('、') },
-                          h('input', {
-                            type: 'checkbox',
-                            checked: selected.has(facet.id),
-                            onChange: () => toggleFacet(facet.id),
-                          }),
-                          h(
-                            'span',
-                            { className: 'axd-check-b' },
-                            h('span', null, facet.name),
-                            h('span', { className: 'axd-intro' }, facet.intro),
-                          ),
-                        ),
+                      h(
+                        'div',
+                        {
+                          className: 'axd-row-a',
+                          onClick: () =>
+                            setOpenAreas((current) => {
+                              const next = new Set(current);
+                              if (next.has(area.id)) next.delete(area.id);
+                              else next.add(area.id);
+                              return next;
+                            }),
+                        },
+                        h('span', { className: 'axd-caret' }, areaOpen ? '▾' : '▸'),
+                        h('span', { className: 'axd-grow' }, area.name),
+                        h('span', { className: 'axd-count' }, `${area.facets.length} · 已选 ${areaCount}`),
                       ),
-                    ),
-                  ),
-                )
-              : null,
-          ),
+                      areaOpen
+                        ? area.facets.filter(facetMatches).map((facet) =>
+                            h(
+                              'label',
+                              { key: facet.id, className: 'axd-facet' },
+                              h('input', {
+                                type: 'checkbox',
+                                checked: selected.has(facet.id),
+                                onChange: () => toggleFacet(facet.id),
+                                style: { marginTop: 2 },
+                              }),
+                              h(
+                                'span',
+                                { className: 'axd-check-b' },
+                                h('span', null, facet.name),
+                                h('span', { className: 'axd-kw' }, facet.intro),
+                                h(
+                                  'span',
+                                  { className: 'axd-kw' },
+                                  Object.keys(facet.keywords ?? {}).slice(0, 6).join('、') + ' …',
+                                ),
+                              ),
+                            ),
+                          )
+                        : null,
+                    );
+                  })
+                : null,
+            );
+          }),
         ),
         h(
           'div',
-          { className: 'axd-row' },
+          { className: 'axd-row', style: { marginTop: 14 } },
           h(
             'div',
             null,
