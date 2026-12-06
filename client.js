@@ -489,7 +489,7 @@ window.__ModuleLoader__.load({
           h(
             'div',
             null,
-            h('label', { className: 'axd-label' }, '时间窗口'),
+            h('label', { className: 'axd-label' }, '时间窗口（下次抓取生效）'),
             h(
               'select',
               {
@@ -501,20 +501,6 @@ window.__ModuleLoader__.load({
               windowOptions(draft).map((option) =>
                 h('option', { key: option.value, value: option.value }, option.label),
               ),
-            ),
-          ),
-          h(
-            'div',
-            null,
-            h('label', { className: 'axd-label' }, '抓取后的排序'),
-            h(
-              'select',
-              {
-                className: 'axd-select',
-                value: draft.sort,
-                onChange: (event) => setDraft((current) => ({ ...current, sort: event.target.value })),
-              },
-              SORT_OPTIONS.map((option) => h('option', { key: option.value, value: option.value }, option.label)),
             ),
           ),
         ),
@@ -718,6 +704,25 @@ window.__ModuleLoader__.load({
       const papers = staged?.papers ?? [];
       const stagedId = staged?.id;
       const allIds = papers.map((paper) => paper.id);
+      const [sortChoice, setSortChoice] = useState(null);
+      const sortKey = sortChoice ?? data?.config?.sort ?? 'relevance';
+      const ageHours = (paper) => Math.max(0, (Date.now() - new Date(paper.published).getTime()) / 3600000);
+      const sorted = papers.slice().sort((a, b) => {
+        const byDate = new Date(b.published) - new Date(a.published);
+        if (sortKey === 'newest') return byDate || b.score - a.score;
+        if (sortKey === 'balanced') {
+          const ra = a.score * (1 + Math.max(0, 1 - ageHours(a) / 72));
+          const rb = b.score * (1 + Math.max(0, 1 - ageHours(b) / 72));
+          return rb - ra || byDate;
+        }
+        return b.score - a.score || byDate;
+      });
+      const changeSort = (value) => {
+        setSortChoice(value);
+        const config = { ...(data?.config ?? {}), sort: value };
+        setData((current) => (current ? { ...current, config } : current));
+        apiFetch('/config', { method: 'POST', body: JSON.stringify({ config }) }).catch(() => {});
+      };
 
       useEffect(() => {
         setPicked(null);
@@ -805,6 +810,17 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'axd-head' },
         h('h1', { className: 'axd-title' }, 'arXiv 日报'),
+        h(
+          'select',
+          {
+            className: 'axd-select',
+            value: sortKey,
+            onChange: (event) => changeSort(event.target.value),
+            title: '对已抓取的结果立即重新排序',
+            style: papers.length > 0 ? undefined : { display: 'none' },
+          },
+          SORT_OPTIONS.map((option) => h('option', { key: option.value, value: option.value }, option.label)),
+        ),
         h('div', { className: 'axd-spacer' }),
         h(
           'button',
@@ -927,7 +943,7 @@ window.__ModuleLoader__.load({
                 ),
               )
             : null,
-          papers.map((paper) =>
+          sorted.map((paper) =>
             h(PaperCard, {
               key: paper.id,
               paper,
