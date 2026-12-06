@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "arXiv daily",
+    "description": "Adds an arXiv panel to the sidebar: filter the day's new papers by a category tree and keywords, fetch them with one click, and write the digest into your notes.",
+    "detail": "docs/DETAIL.md"
+  }
+}

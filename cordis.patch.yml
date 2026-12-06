@@ -1,0 +1,5 @@
+- insert:
+    - id: arxiv-digest
+      name: dsh-arxiv-digest
+      config:
+        notesRoot: 'C:\MYF\my\笔记\News_Collection\05_arXiv日报'

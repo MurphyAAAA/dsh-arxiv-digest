@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "arXiv 日报",
+    "description": "在左侧栏打开一个 arXiv 面板：按领域树和关键词筛选当天新论文，一键抓取并写入笔记库。",
+    "detail": "docs/DETAIL.md"
+  }
+}
