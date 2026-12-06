@@ -84,10 +84,18 @@ window.__ModuleLoader__.load({
       .axd-btn { border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1);
         color: var(--dsw-alias-label-primary); border-radius: 8px; padding: 6px 12px; font-size: 13px;
         cursor: pointer; line-height: 1.4; white-space: nowrap; }
-      .axd-btn:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); }
+      .axd-btn:not(.axd-btn-primary):hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); }
       .axd-btn:disabled { opacity: .5; cursor: default; }
       .axd-btn-primary { background: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary);
-        color: #fff; }
+        color: #fff; font-weight: 500; }
+      .axd-btn-primary:hover:not(:disabled) { background: var(--dsw-alias-brand-primary); filter: brightness(.92); }
+      .axd-query { margin: 12px 24px 0; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px;
+        padding: 8px 12px; font-size: 12px; color: var(--dsw-alias-label-secondary);
+        background: var(--dsw-alias-bg-layer-1); }
+      .axd-query summary { cursor: pointer; color: var(--dsw-alias-label-primary); }
+      .axd-query-body { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+      .axd-query-code { font-family: ui-monospace, monospace; font-size: 11px; word-break: break-all;
+        color: var(--dsw-alias-label-secondary); }
       .axd-btn[data-active='true'] { background: var(--dsw-alias-bg-layer-2);
         border-color: var(--dsw-alias-border-l2); }
       .axd-select { border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1);
@@ -406,6 +414,41 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function QueryInfo({ data, staged }) {
+      const [open, setOpen] = useState(false);
+      if (!staged) return null;
+      const chosen = staged.selection?.facets ?? [];
+      const facets = [];
+      for (const discipline of data?.catalog ?? []) {
+        for (const area of discipline.areas) {
+          for (const facet of area.facets) {
+            if (chosen.includes(facet.id)) facets.push(facet);
+          }
+        }
+      }
+      const cats = [...new Set(facets.flatMap((facet) => facet.categories ?? []))];
+      return h(
+        'details',
+        { className: 'axd-query', open },
+        h(
+          'summary',
+          { onClick: (event) => { event.preventDefault(); setOpen(!open); } },
+          '这次是怎么检索的',
+        ),
+        h(
+          'div',
+          { className: 'axd-query-body' },
+          h('div', null, `方向之间：${staged.selection?.mode === 'or' ? '任一即可（并集）' : '都要满足（交集）'}`),
+          h('div', null, `arXiv 分类范围：${cats.join(', ') || '—'}`),
+          h('div', null, `提交时间窗：${formatLocal(staged.window?.start)} → ${formatLocal(staged.window?.end)}`),
+          facets.map((facet) =>
+            h('div', { key: facet.id }, `${facet.name}：${Object.keys(facet.keywords).slice(0, 8).join('、')}`),
+          ),
+          h('div', { className: 'axd-query-code' }, staged.stats?.query ?? ''),
+        ),
+      );
+    }
+
     function Page() {
       const [data, setData] = useState(null);
       const [error, setError] = useState('');
@@ -599,6 +642,7 @@ window.__ModuleLoader__.load({
         notice ? h('div', { className: 'axd-banner axd-banner-ok' }, notice) : null,
         banner,
         meta,
+        h(QueryInfo, { data, staged }),
         h(
           'div',
           { className: 'axd-scroll' },
