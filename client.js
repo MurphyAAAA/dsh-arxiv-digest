@@ -713,7 +713,7 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'axd-kw', style: { marginTop: 8 } },
-          '规则：勾到二级 = 这个二级下的全部论文；勾到三级 = 只留这个三级相关的（按关键词判定）；一级同理，范围更大。多个选择之间用上面的交集/并集组合，每个选择各自查询后合并。',
+          '规则：一级 = 浏览该学科当天全部论文；二级和三级 = 在它自己的分类范围内按关键词检索（二级用其下所有方向的词）。多个选择之间用交集/并集组合，各自查询后合并。',
         ),
         status ? h('div', { className: 'axd-sub', style: { marginTop: 10 } }, status) : null,
         h(
