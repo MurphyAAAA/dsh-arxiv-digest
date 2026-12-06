@@ -264,6 +264,8 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = useState('');
       const [status, setStatus] = useState('');
       const [saving, setSaving] = useState(false);
+      const [editId, setEditId] = useState('');
+      const [kwText, setKwText] = useState({});
 
       const tree = data.tree ?? [];
       const q = query.trim().toLowerCase();
@@ -416,7 +418,11 @@ window.__ModuleLoader__.load({
                 { className: 'axd-check-b' },
                 h('span', null, facet.name),
                 h('span', { className: 'axd-kw' }, facet.intro),
-                h('span', { className: 'axd-kw' }, `${(facet.keywords ?? []).join('、')} …`),
+                h(
+                  'span',
+                  { className: 'axd-kw' },
+                  `${Object.keys(facet.keywords ?? {}).slice(0, 6).join('、')} …`,
+                ),
               ),
             ),
           );
@@ -545,6 +551,103 @@ window.__ModuleLoader__.load({
           onChange: (event) => setQuery(event.target.value),
         }),
         treeView,
+        (() => {
+          const candidates = [];
+          for (const discipline of tree) {
+            const list = discipline.facets
+              ? discipline.facets
+              : discipline.areas.flatMap((area) => area.facets);
+            for (const facet of list) if (selectedFacetIds.has(facet.id)) candidates.push(facet);
+          }
+          if (candidates.length === 0) {
+            return h(
+              'div',
+              { className: 'axd-kw', style: { marginTop: 16 } },
+              '关键词：先在上面勾选至少一个三级方向，才能改它的检索词。',
+            );
+          }
+          const currentId = candidates.some((facet) => facet.id === editId) ? editId : candidates[0].id;
+          const current = candidates.find((facet) => facet.id === currentId);
+          const override = draft.keywordOverrides?.[currentId];
+          const source = override && Object.keys(override).length > 0 ? override : current.keywords ?? {};
+          const value =
+            kwText[currentId] ??
+            Object.entries(source)
+              .map(([term, weight]) => `${term}:${weight}`)
+              .join('\n');
+          return h(
+            'div',
+            { style: { marginTop: 16 } },
+            h('div', { className: 'axd-label' }, '关键词（可覆盖，每行 "词:权重"）'),
+            h(
+              'div',
+              { className: 'axd-row', style: { marginBottom: 6 } },
+              h(
+                'select',
+                {
+                  className: 'axd-select',
+                  value: currentId,
+                  onChange: (event) => setEditId(event.target.value),
+                },
+                candidates.map((facet) =>
+                  h(
+                    'option',
+                    { key: facet.id, value: facet.id },
+                    facet.name + (draft.keywordOverrides?.[facet.id] ? '（已自定义）' : ''),
+                  ),
+                ),
+              ),
+              h(
+                'button',
+                {
+                  className: 'axd-btn axd-btn-sm',
+                  type: 'button',
+                  disabled: !draft.keywordOverrides?.[currentId],
+                  onClick: () => {
+                    setDraft((now) => {
+                      const next = { ...(now.keywordOverrides ?? {}) };
+                      delete next[currentId];
+                      return { ...now, keywordOverrides: next };
+                    });
+                    setKwText((now) => {
+                      const next = { ...now };
+                      delete next[currentId];
+                      return next;
+                    });
+                  },
+                },
+                '恢复默认',
+              ),
+            ),
+            h('textarea', {
+              className: 'axd-textarea',
+              value,
+              onChange: (event) => {
+                const text = event.target.value;
+                setKwText((now) => ({ ...now, [currentId]: text }));
+                const parsed = {};
+                for (const line of text.split(/\r?\n/)) {
+                  const t = line.trim();
+                  if (!t) continue;
+                  const m = t.match(/^(.*?)\s*[:：]\s*(\d+(?:\.\d+)?)$/);
+                  if (m) parsed[m[1].trim()] = Number(m[2]);
+                  else parsed[t] = 1;
+                }
+                setDraft((now) => {
+                  const next = { ...(now.keywordOverrides ?? {}) };
+                  if (Object.keys(parsed).length === 0) delete next[currentId];
+                  else next[currentId] = parsed;
+                  return { ...now, keywordOverrides: next };
+                });
+              },
+            }),
+            h(
+              'div',
+              { className: 'axd-kw', style: { marginTop: 4 } },
+              '改完保存后，这个方向就用你写的词检索，不再用内置词。',
+            ),
+          );
+        })(),
         h('div', { className: 'axd-label', style: { marginTop: 16 } }, '数量'),
         h(
           'div',

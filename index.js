@@ -28,7 +28,7 @@ function facetView(facet) {
     id: facet.id,
     name: facet.name,
     intro: facet.intro,
-    keywords: Object.keys(facet.keywords ?? {}).slice(0, 6),
+    keywords: facet.keywords ?? {},
   };
 }
 
@@ -141,6 +141,7 @@ async function runRefresh(notesRoot) {
     const plan = queriesForSelection(config.selection, window, {
       keywordFilter: config.keywordFilter,
       totalCap: config.scanPerRequest,
+      overrides: config.keywordOverrides,
     });
     if (!plan || plan.queries.length === 0) throw new Error('所选分类没有可用的 arXiv 分类');
 
@@ -168,6 +169,7 @@ async function runRefresh(notesRoot) {
       sort: config.sort,
       maxItems: config.maxItems,
       now,
+      overrides: config.keywordOverrides,
     });
 
     const seen = exportedIds(notesRoot, config.dedupeDays);
