@@ -481,14 +481,7 @@ window.__ModuleLoader__.load({
             (() => {
               const allAreas = data.termTree ?? [];
               const scopeSet = new Set(draft.scope?.categories ?? []);
-              const tree = allAreas
-                .map((area) => ({
-                  ...area,
-                  topics: area.topics.filter((topic) =>
-                    (topic.categories ?? []).some((category) => scopeSet.has(category)),
-                  ),
-                }))
-                .filter((area) => area.topics.length > 0);
+              const tree = allAreas;
               const q = termQuery.trim().toLowerCase();
               const inLibrary = new Set();
               for (const area of allAreas) {
