@@ -492,6 +492,15 @@ window.__ModuleLoader__.load({
                   name: `${entry.id}  ${entry.name}`,
                   topics: [{ id: `${entry.id}::default`, name: '默认检索词', terms: entry.terms }],
                 }));
+              const everyTerm = new Set();
+              for (const entry of data.categoryTerms ?? []) {
+                for (const term of entry.terms) everyTerm.add(term);
+              }
+              tree.push({
+                id: '__all__',
+                name: '全部词表（供参考，任何范围都能用）',
+                topics: [{ id: '__all__::all', name: '全部', terms: [...everyTerm] }],
+              });
               const q = termQuery.trim().toLowerCase();
               const inLibrary = libraryAll;
               const custom = terms.filter((term) => !inLibrary.has(term.toLowerCase()));
