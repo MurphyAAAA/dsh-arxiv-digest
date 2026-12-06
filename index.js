@@ -23,20 +23,36 @@ export const inject = ['webServer'];
 const API_PREFIX = '/arxiv-digest/api';
 const DEFAULT_NOTES_ROOT = path.join(os.homedir(), 'arXiv日报');
 
-const TREE = CATALOG.map((discipline) => ({
-  id: `d:${discipline.id}`,
-  name: discipline.name,
-  areas: discipline.areas.map((area) => ({
-    id: `a:${area.id}`,
-    name: area.name,
-    facets: area.facets.map((facet) => ({
-      id: facet.id,
-      name: facet.name,
-      intro: facet.intro,
-      keywords: Object.keys(facet.keywords ?? {}).slice(0, 6),
+function facetView(facet) {
+  return {
+    id: facet.id,
+    name: facet.name,
+    intro: facet.intro,
+    keywords: Object.keys(facet.keywords ?? {}).slice(0, 6),
+  };
+}
+
+const TREE = CATALOG.map((discipline) => {
+  // 只有一个领域时，把方向直接挂到学科下，避免「物理 → 物理」这种空转层级
+  if (discipline.areas.length === 1) {
+    return {
+      id: `d:${discipline.id}`,
+      name: discipline.name,
+      facets: discipline.areas[0].facets.map(facetView),
+      areas: [],
+    };
+  }
+  return {
+    id: `d:${discipline.id}`,
+    name: discipline.name,
+    facets: null,
+    areas: discipline.areas.map((area) => ({
+      id: `a:${area.id}`,
+      name: area.name,
+      facets: area.facets.map(facetView),
     })),
-  })),
-}));
+  };
+});
 
 let staged = null;
 let job = { state: 'idle', phase: '', startedAt: 0, finishedAt: 0, error: null };

@@ -249,14 +249,46 @@ window.__ModuleLoader__.load({
 
     function Settings({ data, onClose, onSaved }) {
       const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(data.config)));
+      const [baseline] = useState(() => JSON.stringify(data.config));
       const [open, setOpen] = useState(() => new Set());
       const [query, setQuery] = useState('');
       const [status, setStatus] = useState('');
       const [saving, setSaving] = useState(false);
 
-      const chosen = new Set(draft.selection.nodes);
-      const q = query.trim().toLowerCase();
       const tree = data.tree ?? [];
+      const q = query.trim().toLowerCase();
+
+      const nodeIndex = new Map();
+      for (const discipline of tree) {
+        const ids = discipline.facets
+          ? discipline.facets.map((facet) => facet.id)
+          : discipline.areas.flatMap((area) => area.facets.map((facet) => facet.id));
+        nodeIndex.set(discipline.id, { id: discipline.id, name: discipline.name, facetIds: ids });
+        for (const area of discipline.areas) {
+          nodeIndex.set(area.id, {
+            id: area.id,
+            name: area.name,
+            facetIds: area.facets.map((facet) => facet.id),
+          });
+        }
+      }
+
+      const chosenNodes = draft.selection.nodes;
+      const selectedFacetIds = new Set();
+      for (const id of chosenNodes) {
+        const node = nodeIndex.get(id);
+        if (node) for (const facetId of node.facetIds) selectedFacetIds.add(facetId);
+        else selectedFacetIds.add(id);
+      }
+
+      const nodeState = (id) => {
+        const node = nodeIndex.get(id);
+        if (!node) return { checked: false, partial: false, count: 0, total: 0 };
+        const count = node.facetIds.filter((facetId) => selectedFacetIds.has(facetId)).length;
+        const self = chosenNodes.includes(id);
+        const all = node.facetIds.length > 0 && count === node.facetIds.length;
+        return { checked: self || all, partial: !self && !all && count > 0, count, total: node.facetIds.length };
+      };
 
       const facetMatches = (facet) =>
         !q ||
@@ -267,43 +299,45 @@ window.__ModuleLoader__.load({
       const disciplineMatches = (discipline) =>
         !q || discipline.name.toLowerCase().includes(q) || discipline.areas.some(areaMatches);
 
-      const facetIdsOfDiscipline = (discipline) =>
-        discipline.areas.flatMap((area) => area.facets.map((facet) => facet.id));
-      const facetIdsOfArea = (area) => area.facets.map((facet) => facet.id);
+      const emit = (nodes) => setDraft((current) => ({ ...current, selection: { ...current.selection, nodes } }));
 
-      const stateOf = (selfId, ids) => {
-        const selectedCount = ids.filter((id) => chosen.has(id)).length;
-        const selfChecked = chosen.has(selfId);
-        const all = ids.length > 0 && selectedCount === ids.length;
-        return {
-          checked: selfChecked || all,
-          partial: !selfChecked && !all && selectedCount > 0,
-          selectedCount,
-          total: ids.length,
-        };
+      const toggleNode = (id) => {
+        const node = nodeIndex.get(id);
+        const covered = new Set(node.facetIds);
+        let nodes = chosenNodes.filter((item) => {
+          const other = nodeIndex.get(item);
+          if (!other) return !covered.has(item);
+          return !other.facetIds.some((facetId) => covered.has(facetId));
+        });
+        if (!nodeState(id).checked) nodes = [...nodes, id];
+        emit(nodes);
       };
 
-      const toggleNode = (selfId, ids) => {
-        setDraft((current) => {
-          const has = current.selection.nodes.includes(selfId);
-          const nodes = has
-            ? current.selection.nodes.filter((id) => id !== selfId)
-            : [...current.selection.nodes.filter((id) => !ids.includes(id)), selfId];
-          return { ...current, selection: { ...current.selection, nodes } };
+      const toggleFacet = (facetId) => {
+        const on = selectedFacetIds.has(facetId);
+        let nodes = [...chosenNodes];
+        const covering = nodes.find((id) => {
+          const node = nodeIndex.get(id);
+          return node && id !== facetId && node.facetIds.includes(facetId);
         });
+        if (covering) {
+          const node = nodeIndex.get(covering);
+          nodes = nodes.filter((item) => item !== covering);
+          for (const other of node.facetIds) {
+            if (other === facetId) {
+              if (on === false) nodes.push(other);
+            } else {
+              nodes.push(other);
+            }
+          }
+          if (on) nodes = nodes.filter((item) => item !== facetId);
+        } else if (on) {
+          nodes = nodes.filter((item) => item !== facetId);
+        } else {
+          nodes = [...nodes, facetId];
+        }
+        emit(nodes);
       };
-
-      const checkbox = (selfId, ids, small) =>
-        h('input', {
-          type: 'checkbox',
-          checked: stateOf(selfId, ids).checked,
-          ref: (el) => {
-            if (el) el.indeterminate = stateOf(selfId, ids).partial;
-          },
-          onClick: (event) => event.stopPropagation(),
-          onChange: () => toggleNode(selfId, ids),
-          style: small ? { marginTop: 2 } : undefined,
-        });
 
       const toggleOpen = (id) =>
         setOpen((current) => {
@@ -312,6 +346,8 @@ window.__ModuleLoader__.load({
           else next.add(id);
           return next;
         });
+
+      const dirty = JSON.stringify(draft) !== baseline;
 
       const save = async () => {
         setSaving(true);
@@ -327,13 +363,49 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const checkbox = (id) => {
+        const state = nodeState(id);
+        return h('input', {
+          type: 'checkbox',
+          checked: state.checked,
+          ref: (el) => {
+            if (el) el.indeterminate = state.partial;
+          },
+          onClick: (event) => event.stopPropagation(),
+          onChange: () => toggleNode(id),
+        });
+      };
+
+      const facetRows = (facets) =>
+        facets
+          .filter(facetMatches)
+          .map((facet) =>
+            h(
+              'label',
+              { key: facet.id, className: 'axd-facet' },
+              h('input', {
+                type: 'checkbox',
+                checked: selectedFacetIds.has(facet.id),
+                onChange: () => toggleFacet(facet.id),
+                style: { marginTop: 2 },
+              }),
+              h(
+                'span',
+                { className: 'axd-check-b' },
+                h('span', null, facet.name),
+                h('span', { className: 'axd-kw' }, facet.intro),
+                h('span', { className: 'axd-kw' }, `${(facet.keywords ?? []).join('、')} …`),
+              ),
+            ),
+          );
+
       return h(
         'div',
         { className: 'axd-settings' },
         h(
           'div',
           { className: 'axd-selected' },
-          `已选 ${draft.selection.nodes.length} 项（学科、领域、方向都能勾；勾上层等于看这一整个分类）`,
+          `已选 ${draft.selection.nodes.length} 项${dirty ? '（有未保存的改动）' : ''}`,
         ),
         h(
           'div',
@@ -376,8 +448,7 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'axd-tree' },
           tree.filter(disciplineMatches).map((discipline) => {
-            const ids = facetIdsOfDiscipline(discipline);
-            const st = stateOf(discipline.id, ids);
+            const state = nodeState(discipline.id);
             const dOpen = q ? true : open.has(discipline.id);
             return h(
               'div',
@@ -385,60 +456,39 @@ window.__ModuleLoader__.load({
               h(
                 'div',
                 { className: 'axd-row-d' },
-                checkbox(discipline.id, ids),
+                checkbox(discipline.id),
                 h('span', { className: 'axd-caret', onClick: () => toggleOpen(discipline.id) }, dOpen ? '▾' : '▸'),
                 h('span', { className: 'axd-grow', onClick: () => toggleOpen(discipline.id) }, discipline.name),
                 h(
                   'span',
                   { className: 'axd-count', onClick: () => toggleOpen(discipline.id) },
-                  `${st.total} 个方向 · 已选 ${st.selectedCount}`,
+                  `${state.total} 个方向 · 已选 ${state.count}`,
                 ),
               ),
               dOpen
-                ? discipline.areas.filter(areaMatches).map((area) => {
-                    const aids = facetIdsOfArea(area);
-                    const ast = stateOf(area.id, aids);
-                    const aOpen = q ? true : open.has(area.id);
-                    return h(
-                      'div',
-                      { key: area.id },
-                      h(
+                ? discipline.facets
+                  ? h('div', null, facetRows(discipline.facets))
+                  : discipline.areas.filter(areaMatches).map((area) => {
+                      const areaState = nodeState(area.id);
+                      const aOpen = q ? true : open.has(area.id);
+                      return h(
                         'div',
-                        { className: 'axd-row-a' },
-                        checkbox(area.id, aids, true),
-                        h('span', { className: 'axd-caret', onClick: () => toggleOpen(area.id) }, aOpen ? '▾' : '▸'),
-                        h('span', { className: 'axd-grow', onClick: () => toggleOpen(area.id) }, area.name),
+                        { key: area.id },
                         h(
-                          'span',
-                          { className: 'axd-count', onClick: () => toggleOpen(area.id) },
-                          `${ast.total} 个方向 · 已选 ${ast.selectedCount}`,
+                          'div',
+                          { className: 'axd-row-a' },
+                          checkbox(area.id),
+                          h('span', { className: 'axd-caret', onClick: () => toggleOpen(area.id) }, aOpen ? '▾' : '▸'),
+                          h('span', { className: 'axd-grow', onClick: () => toggleOpen(area.id) }, area.name),
+                          h(
+                            'span',
+                            { className: 'axd-count', onClick: () => toggleOpen(area.id) },
+                            `${areaState.total} 个方向 · 已选 ${areaState.count}`,
+                          ),
                         ),
-                      ),
-                      aOpen
-                        ? area.facets
-                            .filter(facetMatches)
-                            .map((facet) =>
-                              h(
-                                'label',
-                                { key: facet.id, className: 'axd-facet' },
-                                h('input', {
-                                  type: 'checkbox',
-                                  checked: chosen.has(facet.id),
-                                  onChange: () => toggleNode(facet.id, []),
-                                  style: { marginTop: 2 },
-                                }),
-                                h(
-                                  'span',
-                                  { className: 'axd-check-b' },
-                                  h('span', null, facet.name),
-                                  h('span', { className: 'axd-kw' }, facet.intro),
-                                  h('span', { className: 'axd-kw' }, `${(facet.keywords ?? []).join('、')} …`),
-                                ),
-                              ),
-                            )
-                        : null,
-                    );
-                  })
+                        aOpen ? h('div', null, facetRows(area.facets)) : null,
+                      );
+                    })
                 : null,
             );
           }),
@@ -449,39 +499,47 @@ window.__ModuleLoader__.load({
           h(
             'div',
             null,
-            h('label', { className: 'axd-label' }, '最多展示'),
+            h('label', { className: 'axd-label' }, '最多展示（0 = 不限）'),
             h('input', {
               className: 'axd-input',
               type: 'number',
+              min: 0,
               value: draft.maxItems,
               onChange: (event) =>
-                setDraft((current) => ({ ...current, maxItems: Number(event.target.value) || 60 })),
+                setDraft((current) => ({ ...current, maxItems: Math.max(0, Number(event.target.value) || 0) })),
             }),
           ),
           h(
             'div',
             null,
-            h('label', { className: 'axd-label' }, '最低得分'),
+            h('label', { className: 'axd-label' }, '最低得分（0 = 不限，仅关键词模式生效）'),
             h('input', {
               className: 'axd-input',
               type: 'number',
+              min: 0,
               value: draft.minScore,
               onChange: (event) =>
-                setDraft((current) => ({ ...current, minScore: Number(event.target.value) || 0 })),
+                setDraft((current) => ({ ...current, minScore: Math.max(0, Number(event.target.value) || 0) })),
             }),
           ),
           h(
             'div',
             null,
-            h('label', { className: 'axd-label' }, '去重回看（天）'),
+            h('label', { className: 'axd-label' }, '去重回看（天，0 = 不去重）'),
             h('input', {
               className: 'axd-input',
               type: 'number',
+              min: 0,
               value: draft.dedupeDays,
               onChange: (event) =>
-                setDraft((current) => ({ ...current, dedupeDays: Number(event.target.value) || 7 })),
+                setDraft((current) => ({ ...current, dedupeDays: Math.max(0, Number(event.target.value) || 0) })),
             }),
           ),
+        ),
+        h(
+          'div',
+          { className: 'axd-kw', style: { marginTop: 6 } },
+          '最低得分 = 关键词命中分数（标题命中按权重 ×2，摘要命中按权重 ×1）；勾了上层分类时不做关键词筛选，这个值不生效。',
         ),
         status ? h('div', { className: 'axd-sub', style: { marginTop: 10 } }, status) : null,
         h(
@@ -490,8 +548,14 @@ window.__ModuleLoader__.load({
           h('button', { className: 'axd-btn', type: 'button', onClick: onClose }, '返回'),
           h(
             'button',
-            { className: 'axd-btn axd-btn-primary', type: 'button', disabled: saving, onClick: save },
-            saving ? '保存中…' : '保存配置',
+            {
+              className: 'axd-btn axd-btn-primary',
+              type: 'button',
+              disabled: saving || !dirty,
+              title: dirty ? '保存这次改动' : '没有未保存的改动',
+              onClick: save,
+            },
+            saving ? '保存中…' : dirty ? '保存配置' : '已保存',
           ),
         ),
       );
