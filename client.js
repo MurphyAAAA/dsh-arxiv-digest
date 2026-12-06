@@ -259,7 +259,7 @@ window.__ModuleLoader__.load({
 
     function Settings({ data, onClose, onSaved }) {
       const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(data.config)));
-      const [baseline] = useState(() => JSON.stringify(data.config));
+      const [baseline, setBaseline] = useState(() => JSON.stringify(data.config));
       const [open, setOpen] = useState(() => new Set());
       const [query, setQuery] = useState('');
       const [status, setStatus] = useState('');
@@ -372,7 +372,10 @@ window.__ModuleLoader__.load({
         setSaving(true);
         setStatus('');
         try {
-          await apiFetch('/config', { method: 'POST', body: JSON.stringify({ config: draft }) });
+          const response = await apiFetch('/config', { method: 'POST', body: JSON.stringify({ config: draft }) });
+          const saved = response?.config ?? draft;
+          setDraft(saved);
+          setBaseline(JSON.stringify(saved));
           await onSaved();
           setStatus('已保存');
         } catch (error) {
