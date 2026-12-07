@@ -527,7 +527,7 @@ window.__ModuleLoader__.load({
                   },
                 ],
               });
-              const custom = terms.filter((term) => !inLibrary.has(term.toLowerCase()));
+              const custom = terms.filter((term) => !libraryAll.has(term.toLowerCase()));
               const noScope = scopeSet.size === 0;
               const termState = (list) => {
                 const count = list.filter((term) => termSet.has(term)).length;
