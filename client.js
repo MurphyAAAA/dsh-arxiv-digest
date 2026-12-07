@@ -13,6 +13,7 @@ window.__ModuleLoader__.load({
 
     const WINDOW_OPTIONS = [
       { value: 'today', label: '今天 00:00 起' },
+      { value: 'lastBatch', label: '上一批公告以来' },
       { value: 'last24h', label: '最近 24 小时' },
       { value: 'h48', label: '最近 48 小时' },
       { value: 'd7', label: '最近 7 天' },
@@ -27,10 +28,12 @@ window.__ModuleLoader__.load({
       const window = config?.window ?? { mode: 'today' };
       if (window.mode === 'hours') return `h${Number(window.hours) || 24}`;
       if (window.mode === 'days') return `d${Number(window.days) || 3}`;
+      if (window.mode === 'lastBatch') return 'lastBatch';
       return window.mode === 'last24h' ? 'last24h' : 'today';
     }
 
     function windowFromValue(value) {
+      if (value === 'lastBatch') return { mode: 'lastBatch' };
       if (value === 'last24h') return { mode: 'last24h' };
       if (value.startsWith('h')) return { mode: 'hours', hours: Number(value.slice(1)) || 24 };
       if (value.startsWith('d')) return { mode: 'days', days: Number(value.slice(1)) || 3 };
@@ -39,6 +42,7 @@ window.__ModuleLoader__.load({
 
     function windowLabel(value) {
       if (value === 'today') return '今天 00:00 起';
+      if (value === 'lastBatch') return '上一批公告以来';
       if (value === 'last24h') return '最近 24 小时';
       if (value.startsWith('h')) return `最近 ${value.slice(1)} 小时`;
       if (value.startsWith('d')) return `最近 ${value.slice(1)} 天`;
