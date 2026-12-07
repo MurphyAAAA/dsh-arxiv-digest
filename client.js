@@ -479,7 +479,8 @@ window.__ModuleLoader__.load({
               onChange: (event) => setTermQuery(event.target.value),
             }),
             (() => {
-              const allAreas = data.termTree ?? [];
+              try {
+              const allAreas = Array.isArray(data.termTree) ? data.termTree : [];
               const scopeSet = new Set(draft.scope?.categories ?? []);
               // 主题库：主题 id 全局唯一，所以同一主题被多个分类共有时会自动合并
               const topicById = new Map();
@@ -711,6 +712,13 @@ window.__ModuleLoader__.load({
                   );
                 }),
               );
+              } catch (error) {
+                return h(
+                  'div',
+                  { className: 'axd-error', style: { margin: '6px 0' } },
+                  `词表渲染出错：${error?.message ?? error}`,
+                );
+              }
             })(),
             h(
               'div',
