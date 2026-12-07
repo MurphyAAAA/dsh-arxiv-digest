@@ -481,28 +481,62 @@ window.__ModuleLoader__.load({
             (() => {
               const allAreas = data.termTree ?? [];
               const scopeSet = new Set(draft.scope?.categories ?? []);
+              // 主题库：主题 id 全局唯一，所以同一主题被多个分类共有时会自动合并
+              const topicById = new Map();
+              for (const area of data.termTree ?? []) {
+                for (const topic of area.topics) {
+                  const entry = topicById.get(topic.id) ?? {
+                    id: topic.id,
+                    name: topic.name,
+                    terms: new Set(),
+                    categories: new Set(),
+                  };
+                  for (const term of topic.terms) entry.terms.add(term);
+                  for (const category of topic.categories ?? []) entry.categories.add(category);
+                  topicById.set(topic.id, entry);
+                }
+              }
               const libraryAll = new Set();
-              for (const entry of data.categoryTerms ?? []) {
-                for (const term of entry.terms) libraryAll.add(term.toLowerCase());
+              for (const topic of topicById.values()) {
+                for (const term of topic.terms) libraryAll.add(term.toLowerCase());
               }
-              const tree = (data.categoryTerms ?? [])
-                .filter((entry) => scopeSet.has(entry.id))
-                .map((entry) => ({
-                  id: entry.id,
-                  name: `${entry.id}  ${entry.name}`,
-                  topics: [{ id: `${entry.id}::default`, name: '默认检索词', terms: entry.terms }],
-                }));
-              const everyTerm = new Set();
-              for (const entry of data.categoryTerms ?? []) {
-                for (const term of entry.terms) everyTerm.add(term);
+              const categoryNames = new Map();
+              for (const group of data.tree ?? []) {
+                for (const category of group.categories) categoryNames.set(category.id, category.name);
               }
+              // 一级 = 已选分类；二级 = 该分类下的主题（同一主题多处出现时词表是同一份）
+              const tree = (draft.scope?.categories ?? []).map((categoryId) => {
+                const topics = [...topicById.values()]
+                  .filter((topic) => topic.categories.has(categoryId))
+                  .map((topic) => ({
+                    id: topic.id,
+                    name: topic.name,
+                    terms: [...topic.terms],
+                  }));
+                if (topics.length === 0) {
+                  topics.push({
+                    id: `${categoryId}::base`,
+                    name: '默认检索词',
+                    terms: [(categoryNames.get(categoryId) ?? categoryId).toLowerCase()],
+                  });
+                }
+                return {
+                  id: categoryId,
+                  name: `${categoryId}  ${categoryNames.get(categoryId) ?? ''}`,
+                  topics,
+                };
+              });
               tree.push({
                 id: '__all__',
-                name: '全部词表（供参考，任何范围都能用）',
-                topics: [{ id: '__all__::all', name: '全部', terms: [...everyTerm] }],
+                name: '全部词表（任何范围都能用）',
+                topics: [
+                  {
+                    id: '__all__::all',
+                    name: '全部',
+                    terms: [...new Set([...topicById.values()].flatMap((topic) => [...topic.terms]))],
+                  },
+                ],
               });
-              const q = termQuery.trim().toLowerCase();
-              const inLibrary = libraryAll;
               const custom = terms.filter((term) => !inLibrary.has(term.toLowerCase()));
               const noScope = scopeSet.size === 0;
               const termState = (list) => {
