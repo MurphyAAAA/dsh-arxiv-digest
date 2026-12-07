@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { dayKey, fetchSearch, resolveWindow, sleep } from './lib/arxiv.js';
 import { ARXIV_GROUPS, CATEGORY_SET } from './lib/arxivTaxonomy.js';
+import { CATEGORY_SEEDS } from './lib/categorySeeds.js';
 import { CATALOG } from './lib/catalog.js';
 import { buildQueries, rankPapers, scopeLabel } from './lib/query.js';
 import {
@@ -29,6 +30,30 @@ const TREE = ARXIV_GROUPS.map((group) => ({
 
 /** 检索词树：领域 → 主题 → 词。只是把可选词按层次摊开，勾一个词就搜那个词。 */
 /** 每个 arXiv 分类的默认检索词：分类名 + 所有标注了该分类的主题词。 */
+/** 每个分类自带的默认词主题：分类英文名 + 该分类的种子词（已去重） */
+const SEED_TOPICS = (() => {
+  const used = new Set();
+  for (const discipline of CATALOG) {
+    for (const area of discipline.areas) {
+      for (const facet of area.facets) {
+        for (const term of Object.keys(facet.keywords ?? {})) used.add(term.toLowerCase());
+      }
+    }
+  }
+  return ARXIV_GROUPS.flatMap((group) =>
+    group.categories.map(([id, name]) => {
+      const terms = [name.toLowerCase()];
+      for (const term of CATEGORY_SEEDS[id] ?? []) {
+        const key = term.toLowerCase();
+        if (used.has(key)) continue;
+        used.add(key);
+        terms.push(term);
+      }
+      return { id: `seed:${id}`, name, categories: [id], terms };
+    }),
+  );
+})();
+
 const CATEGORY_TERMS = (() => {
   const map = new Map();
   for (const group of ARXIV_GROUPS) {
@@ -76,6 +101,8 @@ const TERM_TREE = (() => {
     })).filter((area) => area.topics.length > 0),
   );
 })();
+
+TERM_TREE.push({ id: 'seeds', name: '各分类默认词', topics: SEED_TOPICS });
 
 let staged = null;
 let job = { state: 'idle', phase: '', startedAt: 0, finishedAt: 0, error: null };
