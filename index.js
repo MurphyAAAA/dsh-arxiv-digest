@@ -107,6 +107,7 @@ TERM_TREE.push({ id: 'seeds', name: '各分类默认词', topics: SEED_TOPICS })
 let staged = null;
 let job = { state: 'idle', phase: '', startedAt: 0, finishedAt: 0, error: null };
 let current = null;
+const translationCache = new Map();
 
 function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
@@ -300,6 +301,15 @@ export function apply(ctx, config) {
     ctx.logger?.warn?.(`[arxiv-digest] 初始化笔记目录失败：${error?.message ?? error}`);
   }
 
+  const translateText = async (text) => {
+    const translator = ctx.get('translator');
+    if (!translator) {
+      throw new Error('这个 profile 没有挂载翻译服务（ctx.translator）');
+    }
+    const spec = translator.resolve({ text, targetLanguage: 'zh-CN' });
+    return translator.translate(spec);
+  };
+
   const dispose = ctx.webServer.register({
     kind: 'prefix',
     path: API_PREFIX,
@@ -322,6 +332,29 @@ export function apply(ctx, config) {
           }
           void runRefresh(notesRoot);
           sendJson(res, 200, statePayload(notesRoot));
+          return;
+        }
+
+        if (method === 'POST' && route === '/translate') {
+          const body = await readBody(req);
+          const text = String(body.text ?? '').trim();
+          if (!text) {
+            sendJson(res, 400, { ok: false, error: { message: '没有要翻译的内容' } });
+            return;
+          }
+          const cacheKey = text.slice(0, 200);
+          if (translationCache.has(cacheKey)) {
+            sendJson(res, 200, { ok: true, text: translationCache.get(cacheKey), cached: true });
+            return;
+          }
+          try {
+            const translated = await translateText(text);
+            if (translationCache.size > 500) translationCache.clear();
+            translationCache.set(cacheKey, translated);
+            sendJson(res, 200, { ok: true, text: translated });
+          } catch (error) {
+            sendJson(res, 500, { ok: false, error: { message: String(error?.message ?? error) } });
+          }
           return;
         }
 

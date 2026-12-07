@@ -151,6 +151,9 @@ window.__ModuleLoader__.load({
       .axd-selected { margin: 0 0 12px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
       .axd-split { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 18px; align-items: start; }
       .axd-split .axd-tree { max-height: 460px; overflow: auto; }
+      .axd-zh { font-size: 13px; line-height: 1.7; margin-top: 8px; padding: 8px 10px;
+        border-left: 2px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-primary);
+        background: var(--dsw-alias-bg-layer-2); border-radius: 0 6px 6px 0; }
       .axd-toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 24px 0; flex-wrap: wrap; }
       .axd-card-head { display: flex; gap: 10px; align-items: flex-start; }
       .axd-card-head h3 { margin: 0; }
@@ -228,6 +231,25 @@ window.__ModuleLoader__.load({
           ? `${paper.authors.slice(0, 4).join('、')} 等 ${paper.authors.length} 人`
           : paper.authors.join('、');
       const facets = (paper.facets ?? []).map((facet) => `${facet.name} ${facet.score}`).join(' · ');
+      const [translated, setTranslated] = useState('');
+      const [translating, setTranslating] = useState(false);
+      const [translateError, setTranslateError] = useState('');
+      const runTranslate = async () => {
+        if (translated || translating) return;
+        setTranslating(true);
+        setTranslateError('');
+        try {
+          const payload = await apiFetch('/translate', {
+            method: 'POST',
+            body: JSON.stringify({ text: paper.summary }),
+          });
+          setTranslated(payload?.text ?? '');
+        } catch (error) {
+          setTranslateError(error.message);
+        } finally {
+          setTranslating(false);
+        }
+      };
       return h(
         'article',
         { className: 'axd-card' },
@@ -253,6 +275,22 @@ window.__ModuleLoader__.load({
               expanded ? '收起' : '展开摘要',
             )
           : null,
+        h(
+          'div',
+          { className: 'axd-usum-translate' },
+          translated
+            ? h('div', { className: 'axd-zh' }, translated)
+            : h(
+                'div',
+                { className: 'axd-row' },
+                h(
+                  'button',
+                  { className: 'axd-more', type: 'button', onClick: runTranslate, disabled: translating },
+                  translating ? '翻译中…' : '译成中文',
+                ),
+                translateError ? h('span', { className: 'axd-kw' }, translateError) : null,
+              ),
+        ),
         h(
           'div',
           { className: 'axd-links' },
