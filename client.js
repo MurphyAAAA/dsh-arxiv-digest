@@ -504,28 +504,17 @@ window.__ModuleLoader__.load({
               for (const group of data.tree ?? []) {
                 for (const category of group.categories) categoryNames.set(category.id, category.name);
               }
-              // 一级 = 已选分类；二级 = 该分类下的主题（同一主题多处出现时词表是同一份）
-              const tree = (draft.scope?.categories ?? []).map((categoryId) => {
-                const topics = [...topicById.values()]
-                  .filter((topic) => topic.categories.has(categoryId))
-                  .map((topic) => ({
-                    id: topic.id,
-                    name: topic.name,
-                    terms: [...topic.terms],
-                  }));
-                if (topics.length === 0) {
-                  topics.push({
-                    id: `${categoryId}::base`,
-                    name: '默认检索词',
-                    terms: [(categoryNames.get(categoryId) ?? categoryId).toLowerCase()],
-                  });
-                }
-                return {
-                  id: categoryId,
-                  name: `${categoryId}  ${categoryNames.get(categoryId) ?? ''}`,
-                  topics,
-                };
-              });
+              // 词表就是主题本身：主题 → 词。多个分类共有的主题只出现一次。
+              const selectedCategories = new Set(draft.scope?.categories ?? []);
+              const tree = [...topicById.values()]
+                .filter((topic) => [...topic.categories].some((category) => selectedCategories.has(category)))
+                .map((topic) => ({
+                  id: topic.id,
+                  name: `${topic.name}　${[...topic.categories]
+                    .filter((category) => selectedCategories.has(category))
+                    .join('/')}`,
+                  topics: [{ id: `${topic.id}::terms`, name: '', terms: [...topic.terms] }],
+                }));
               tree.push({
                 id: '__all__',
                 name: '全部词表（任何范围都能用）',
@@ -653,7 +642,25 @@ window.__ModuleLoader__.load({
                     ),
                     open
                       ? shownTopics.map((topic) =>
-                          h(
+                          topic.name === ''
+                            ? h(
+                                'div',
+                                { key: topic.id, className: 'axd-group-body', style: { paddingLeft: 34 } },
+                                topic.terms.map((term) =>
+                                  h(
+                                    'label',
+                                    { key: term, className: 'axd-check' },
+                                    h('input', {
+                                      type: 'checkbox',
+                                      checked: termSet.has(term),
+                                      onChange: () => toggleTerm(term),
+                                      style: { marginTop: 2 },
+                                    }),
+                                    h('span', { className: 'axd-check-b' }, h('span', null, term)),
+                                  ),
+                                ),
+                              )
+                            : h(
                             'div',
                             { key: topic.id, style: { paddingLeft: 14 } },
                             h(
